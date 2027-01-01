@@ -2,42 +2,102 @@ name: Build VoiceTone DEB
 
 on:
   push:
-    branches:
-      - main
     tags:
       - "v*"
+
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Tag của GitHub Release cần upload DEB"
+        required: false
+        default: "v1.0.0"
+        type: string
 
 permissions:
   contents: write
 
+concurrency:
+  group: voicetone-build-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     name: Build RootHide package
-    runs-on: macos-14
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    env:
+      THEOS: ${{ github.workspace }}/.theos
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+
     steps:
-      - name: Checkout
+      - name: Checkout source
         uses: actions/checkout@v4
 
+      - name: Verify runner environment
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "macOS:"
+          sw_vers
+
+          echo "Xcode:"
+          xcode-select -p
+          clang --version
+          make --version
+
+          echo "Repository:"
+          git status --short
+          git rev-parse HEAD
+
       - name: Install RootHide Theos
+        shell: bash
         run: |
-          brew install ldid
-          git clone --recursive https://github.com/roothide/theos.git "$HOME/theos"
-          git clone https://github.com/theos/sdks.git "$HOME/theos/sdks"
+          set -euo pipefail
 
-      - name: Build package
-        env:
-          THEOS: ${{ github.workspace }}/.theos
+          echo "Installing RootHide Theos..."
+
+          bash -c "$(curl -fsSL https://raw.githubusercontent.com/roothide/theos/master/bin/install-theos)"
+
+          test -f "$THEOS/makefiles/common.mk"
+          test -d "$THEOS/sdks"
+
+          echo "Theos installation verified."
+          echo "THEOS=$THEOS"
+
+      - name: Build RootHide DEB
+        shell: bash
         run: |
-          mv "$HOME/theos" "$THEOS"
+          set -euo pipefail
+
+          export PATH="$THEOS/bin:$PATH"
+
+          echo "Cleaning previous build..."
           make clean
-          make package THEOS_PACKAGE_SCHEME=roothide
-          mkdir -p release
-          deb="$(find packages -maxdepth 1 -type f -name '*.deb' -print -quit)"
-          test -n "$deb"
-          cp "$deb" release/com.beruxboss.voicetone_1.0.0_iphoneos-arm64e.deb
 
-      - name: Upload build artifact
+          echo "Building VoiceTone..."
+          make package THEOS_PACKAGE_SCHEME=roothide FINALPACKAGE=1
+
+          echo "Searching for DEB..."
+          mkdir -p release
+
+          DEB_FILE="$(find packages -maxdepth 1 -type f -name '*.deb' -print -quit)"
+
+          if [[ -z "$DEB_FILE" ]]; then
+            echo "::error::Theos did not produce a DEB package."
+            exit 1
+          fi
+
+          cp "$DEB_FILE" release/
+
+          echo "Build successful:"
+          ls -lh release/
+
+          echo "DEB_FILE=$DEB_FILE" >> "$GITHUB_ENV"
+
+      - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: VoiceTone-DEB
@@ -45,10 +105,49 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          name: VoiceTone ${{ github.ref_name }}
-          generate_release_notes: true
-          files: release/*.deb
+      - name: Verify GitHub Release
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ "$RELEASE_TAG" != v* ]]; then
+            echo "::error::Invalid release tag: $RELEASE_TAG"
+            exit 1
+          fi
+
+          echo "Checking Release: $RELEASE_TAG"
+
+          gh release view "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY"
+
+      - name: Upload DEB to GitHub Release
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Uploading package to Release $RELEASE_TAG..."
+
+          gh release upload "$RELEASE_TAG" \
+            release/*.deb \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
+
+          echo "Release assets:"
+          gh release view "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --json assets \
+            --jq '.assets[].name'
+
+      - name: Build summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## VoiceTone Build"
+            echo ""
+            echo "- Commit: $GITHUB_SHA"
+            echo "- Event: $GITHUB_EVENT_NAME"
+            echo "- Release: $RELEASE_TAG"
+            echo ""
+            echo "Check the job steps above for build and upload status."
+          } >> "$GITHUB_STEP_SUMMARY"
