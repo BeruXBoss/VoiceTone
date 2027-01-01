@@ -13,6 +13,7 @@ VoiceTone_INSTALL_PATH = /Library/MobileSubstrate/DynamicLibraries
 VoiceTone_PLIST_FILES = VoiceTone.plist
 
 BUNDLE_NAME = VoiceTonePrefs
+VoiceTonePrefs_BUNDLE_EXTENSION = bundle
 VoiceTonePrefs_FILES = \
     Preferences/VoiceTonePrefs.bundle/VCASettings.m \
     Preferences/VoiceTonePrefs.bundle/VCAHomeController.m \
