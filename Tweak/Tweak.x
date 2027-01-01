@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #import <AVFoundation/AVFoundation.h>
 #import <CoreFoundation/CoreFoundation.h>
+#import <os/log.h>
 #import "VoiceSettings.h"
 
 static int gVoiceToneObserverToken;
@@ -38,6 +39,8 @@ static void VoiceTonePreferencesChanged(CFNotificationCenterRef center, void *ob
 
 %hook AVSpeechSynthesizer
 - (void)speakUtterance:(AVSpeechUtterance *)utterance {
+    os_log(OS_LOG_DEFAULT, "[VoiceTone] speakUtterance enabled=%{public}d voice=%{public}@ pitch=%{public}.3f rate=%{public}.3f",
+           gVoiceToneEnabled, gSelectedVoiceKey, gVoiceTonePitch, gVoiceToneRate);
     if (gVoiceToneEnabled && utterance) {
         utterance.pitchMultiplier = gVoiceTonePitch;
         utterance.rate = gVoiceToneRate;
@@ -49,6 +52,7 @@ static void VoiceTonePreferencesChanged(CFNotificationCenterRef center, void *ob
 %ctor {
     @autoreleasepool {
         VoiceToneReloadSettings();
+        os_log(OS_LOG_DEFAULT, "[VoiceTone] loaded process=%{public}@", NSProcessInfo.processInfo.processName);
         CFNotificationCenterAddObserver(
             CFNotificationCenterGetDarwinNotifyCenter(),
             &gVoiceToneObserverToken,
