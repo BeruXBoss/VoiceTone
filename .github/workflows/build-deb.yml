@@ -126,7 +126,9 @@ jobs:
 
           echo "Verifying preference bundle contents..."
           VERIFY_DIR="$(mktemp -d)"
-          dpkg-deb -x "$DEB_FILE" "$VERIFY_DIR"
+          # macOS runners have no dpkg-deb; bsdtar reads the ar container.
+          tar -xf "$DEB_FILE" -C "$VERIFY_DIR"
+          tar -xf "$VERIFY_DIR"/data.tar.* -C "$VERIFY_DIR"
           INFO_PLIST="$(find "$VERIFY_DIR" -path '*/VoiceTonePrefs.bundle/Info.plist' -print -quit)"
           if [[ -z "$INFO_PLIST" ]]; then
             echo "::error::VoiceTonePrefs.bundle is missing Info.plist."
