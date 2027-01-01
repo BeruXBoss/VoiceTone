@@ -19,7 +19,7 @@ VoiceTonePrefs_FILES = \
     Preferences/VoiceTonePrefs.bundle/VCAHomeController.m \
     Preferences/VoiceTonePrefs.bundle/VCAVoiceController.m
 VoiceTonePrefs_CFLAGS = -fobjc-arc
-VoiceTonePrefs_FRAMEWORKS = Foundation UIKit AVFoundation QuartzCore
+VoiceTonePrefs_FRAMEWORKS = Foundation UIKit AVFoundation QuartzCore Preferences
 VoiceTonePrefs_INSTALL_PATH = /Library/PreferenceBundles
 VoiceTonePrefs_INFO_PLIST = Preferences/VoiceTonePrefs.bundle/Info.plist
 VoiceTonePrefs_RESOURCE_FILES = \
