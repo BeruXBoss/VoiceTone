@@ -1,6 +1,7 @@
 #import "VCAHomeController.h"
 #import "VCASettings.h"
 #import "VCAVoiceController.h"
+#import <math.h>
 #import <QuartzCore/QuartzCore.h>
 #import <os/log.h>
 
@@ -31,18 +32,35 @@
     os_log(OS_LOG_DEFAULT, "[VoiceTone] viewDidLoad class=%{public}@", NSStringFromClass([self class]));
     [super viewDidLoad];
     self.title = @"Voice Tone";
-    self.view.backgroundColor = UIColor.blackColor;
+    self.table.backgroundColor = UIColor.clearColor;
+    self.table.separatorStyle = UITableViewCellSeparatorStyleNone;
+    self.table.tableFooterView = [UIView new];
+    [self setupBackground];
+    [self setupInterface];
 }
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    self.backgroundGradient.frame = self.view.bounds;
+
+    UIView *header = self.table.tableHeaderView;
+    CGFloat width = CGRectGetWidth(self.table.bounds);
+    if (!header || width <= 0) return;
+
+    CGSize fittingSize = [header systemLayoutSizeFittingSize:CGSizeMake(width, UIViewNoIntrinsicMetric)
+                              withHorizontalFittingPriority:UILayoutPriorityRequired
+                                    verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+    if (fabs(CGRectGetHeight(header.frame) - fittingSize.height) > 0.5) {
+        header.frame = CGRectMake(0, 0, width, fittingSize.height);
+        self.table.tableHeaderView = header;
+    }
 }
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    self.enabledSwitch.on = [VCASettings isEnabled];
 }
 
-// Keep the custom UI helpers available while they are disabled for crash isolation.
 - (void)setupBackground {
     self.backgroundGradient = [CAGradientLayer layer];
     self.backgroundGradient.colors = @[
@@ -57,27 +75,20 @@
 }
 
 - (void)setupInterface {
-    UIScrollView *scroll = [[UIScrollView alloc] init];
-    scroll.translatesAutoresizingMaskIntoConstraints = NO;
-    scroll.showsVerticalScrollIndicator = NO;
-    [self.view addSubview:scroll];
+    UIView *header = [[UIView alloc] initWithFrame:CGRectZero];
 
     UIStackView *stack = [[UIStackView alloc] init];
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 19;
-    [scroll addSubview:stack];
+    [header addSubview:stack];
 
     [NSLayoutConstraint activateConstraints:@[
-        [scroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
-        [scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [scroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [scroll.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
-        [stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:22],
-        [stack.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:20],
-        [stack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-20],
-        [stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-25],
-        [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-40]
+        [stack.topAnchor constraintEqualToAnchor:header.topAnchor constant:22],
+        [stack.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:20],
+        [stack.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-20],
+        [stack.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-25],
+        [stack.widthAnchor constraintEqualToAnchor:header.widthAnchor constant:-40]
     ]];
 
     [stack addArrangedSubview:[self headerView]];
@@ -88,6 +99,12 @@
     [stack addArrangedSubview:[self sectionWithTitle:@"Tùy chỉnh giọng nói" symbol:@"slider.horizontal.3" color:UIColor.systemPurpleColor action:nil]];
     [stack addArrangedSubview:[self sectionTitle:@"GIỌNG NÓI"]];
     [stack addArrangedSubview:[self sectionWithTitle:@"Chọn giọng nữ" symbol:@"person.wave.2.fill" color:UIColor.systemPinkColor action:@selector(openVoiceController)]];
+
+    self.table.tableHeaderView = header;
+}
+
+- (NSMutableArray *)specifiers {
+    return [NSMutableArray array];
 }
 
 - (UIView *)headerView {
