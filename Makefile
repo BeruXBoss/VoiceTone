@@ -7,7 +7,7 @@ include $(THEOS)/makefiles/common.mk
 TWEAK_NAME = VoiceTone
 VoiceTone_FILES = Tweak/Tweak.x Live/VCAAudioInputAdapter.xm
 VoiceTone_CFLAGS = -fobjc-arc
-VoiceTone_FRAMEWORKS = Foundation AVFoundation AudioToolbox AudioUnit CoreAudio
+VoiceTone_FRAMEWORKS = Foundation AVFoundation AudioToolbox CoreAudio
 VoiceTone_LIBRARIES = substrate
 VoiceTone_INSTALL_PATH = /Library/MobileSubstrate/DynamicLibraries
 VoiceTone_PLIST_FILES = VoiceTone.plist
