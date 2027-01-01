@@ -8,6 +8,7 @@
 @interface VCAHomeController ()
 @property (nonatomic, strong) CAGradientLayer *backgroundGradient;
 @property (nonatomic, strong) UISwitch *enabledSwitch;
+@property (nonatomic, strong) UISwitch *liveEnabledSwitch;
 @end
 
 @implementation VCAHomeController
@@ -59,6 +60,7 @@
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     self.enabledSwitch.on = [VCASettings isEnabled];
+    self.liveEnabledSwitch.on = [VCASettings isLiveEnabled];
 }
 
 - (void)setupBackground {
@@ -95,6 +97,7 @@
     [stack addArrangedSubview:[self pill:@"Hold the name for startup options"]];
     [stack addArrangedSubview:[self mediaCard]];
     [stack addArrangedSubview:[self enableRow]];
+    [stack addArrangedSubview:[self liveEnableRow]];
     [stack addArrangedSubview:[self sectionTitle:@"TÙY CHỈNH"]];
     [stack addArrangedSubview:[self sectionWithTitle:@"Tùy chỉnh giọng nói" symbol:@"slider.horizontal.3" color:UIColor.systemPurpleColor action:nil]];
     [stack addArrangedSubview:[self sectionTitle:@"GIỌNG NÓI"]];
@@ -316,6 +319,53 @@
 
 - (void)toggleChanged:(UISwitch *)sender {
     [VCASettings setEnabled:sender.isOn];
+}
+
+- (UIView *)liveEnableRow {
+    UIView *row = [UIView new];
+    UILabel *label = [UILabel new];
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    label.text = @"VoiceTone Live";
+    label.textColor = UIColor.whiteColor;
+    label.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+
+    UILabel *note = [UILabel new];
+    note.translatesAutoresizingMaskIntoConstraints = NO;
+    note.text = @"Thử nghiệm · Chưa xử lý micro";
+    note.textColor = [UIColor colorWithWhite:0.68 alpha:1];
+    note.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
+
+    UIStackView *labels = [[UIStackView alloc] initWithArrangedSubviews:@[label, note]];
+    labels.translatesAutoresizingMaskIntoConstraints = NO;
+    labels.axis = UILayoutConstraintAxisVertical;
+    labels.spacing = 3;
+
+    self.liveEnabledSwitch = [[UISwitch alloc] init];
+    self.liveEnabledSwitch.translatesAutoresizingMaskIntoConstraints = NO;
+    self.liveEnabledSwitch.onTintColor = [UIColor colorWithRed:0.58 green:0.34 blue:0.95 alpha:1];
+    self.liveEnabledSwitch.on = [VCASettings isLiveEnabled];
+    [self.liveEnabledSwitch addTarget:self action:@selector(liveToggleChanged:) forControlEvents:UIControlEventValueChanged];
+
+    [row addSubview:labels];
+    [row addSubview:self.liveEnabledSwitch];
+    [NSLayoutConstraint activateConstraints:@[
+        [row.heightAnchor constraintEqualToConstant:54],
+        [labels.leadingAnchor constraintEqualToAnchor:row.leadingAnchor constant:4],
+        [labels.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
+        [labels.trailingAnchor constraintLessThanOrEqualToAnchor:self.liveEnabledSwitch.leadingAnchor constant:-12],
+        [self.liveEnabledSwitch.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-4],
+        [self.liveEnabledSwitch.centerYAnchor constraintEqualToAnchor:row.centerYAnchor]
+    ]];
+    return row;
+}
+
+- (void)liveToggleChanged:(UISwitch *)sender {
+    [VCASettings setLiveEnabled:sender.isOn];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"VoiceTone Live"
+        message:@"Trạng thái đã được lưu. Bộ xử lý đổi giọng micro trực tiếp chưa được tích hợp, nên công tắc này chưa thay đổi âm thanh trong game hoặc cuộc gọi."
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Đã hiểu" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (UIView *)sectionTitle:(NSString *)text {
