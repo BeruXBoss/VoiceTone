@@ -124,6 +124,20 @@ jobs:
             exit 1
           fi
 
+          echo "Verifying preference bundle contents..."
+          VERIFY_DIR="$(mktemp -d)"
+          dpkg-deb -x "$DEB_FILE" "$VERIFY_DIR"
+          INFO_PLIST="$(find "$VERIFY_DIR" -path '*/VoiceTonePrefs.bundle/Info.plist' -print -quit)"
+          if [[ -z "$INFO_PLIST" ]]; then
+            echo "::error::VoiceTonePrefs.bundle is missing Info.plist."
+            exit 1
+          fi
+          PRINCIPAL="$(/usr/libexec/PlistBuddy -c 'Print :NSPrincipalClass' "$INFO_PLIST")"
+          if [[ "$PRINCIPAL" != "VCAHomeController" ]]; then
+            echo "::error::Unexpected NSPrincipalClass: $PRINCIPAL"
+            exit 1
+          fi
+
           cp "$DEB_FILE" release/
 
           echo "Build successful:"
