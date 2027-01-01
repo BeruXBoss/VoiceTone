@@ -29,6 +29,7 @@ jobs:
     env:
       THEOS: ${{ github.workspace }}/.theos
       GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
 
     steps:
