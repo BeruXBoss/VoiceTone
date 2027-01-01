@@ -89,6 +89,18 @@ jobs:
           echo "THEOS=$THEOS"
           ls -ld "$THEOS/makefiles/common.mk" "$THEOS/sdks/iPhoneOS16.5.sdk"
 
+      - name: Install ldid
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if ! command -v ldid >/dev/null 2>&1; then
+            brew install ldid
+          fi
+
+          command -v ldid
+          ldid -h >/dev/null 2>&1 || true
+
       - name: Build RootHide DEB
         shell: bash
         run: |
