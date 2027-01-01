@@ -12,7 +12,7 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.specifiers = @[];
+    self.specifiers = [NSMutableArray array];
     self.title = @"Voice Tone";
     self.view.backgroundColor = UIColor.blackColor;
     [self setupBackground];
