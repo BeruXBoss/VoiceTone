@@ -1,5 +1,4 @@
 #import <UIKit/UIKit.h>
-#import <Preferences/PSListController.h>
 
-@interface VCAHomeController : PSListController
+@interface VCAHomeController : UIViewController
 @end

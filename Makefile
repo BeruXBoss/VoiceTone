@@ -20,8 +20,6 @@ VoiceTonePrefs_FILES = \
     Preferences/VoiceTonePrefs.bundle/VCAVoiceController.m
 VoiceTonePrefs_CFLAGS = -fobjc-arc
 VoiceTonePrefs_FRAMEWORKS = Foundation UIKit AVFoundation QuartzCore
-VoiceTonePrefs_PRIVATE_FRAMEWORKS = Preferences
-VoiceTonePrefs_LDFLAGS = -F$(THEOS)/sdks/iPhoneOS16.5.sdk/System/Library/PrivateFrameworks
 VoiceTonePrefs_INSTALL_PATH = /Library/PreferenceBundles
 VoiceTonePrefs_INFO_PLIST = Preferences/VoiceTonePrefs.bundle/Info.plist
 VoiceTonePrefs_RESOURCE_FILES = \
