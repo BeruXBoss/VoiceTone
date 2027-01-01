@@ -14,20 +14,17 @@
     [super viewDidLoad];
     self.title = @"Voice Tone";
     self.view.backgroundColor = UIColor.blackColor;
-    [self setupBackground];
-    [self setupInterface];
 }
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    self.backgroundGradient.frame = self.view.bounds;
 }
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    self.enabledSwitch.on = [VCASettings isEnabled];
 }
 
+// Keep the custom UI helpers available while they are disabled for crash isolation.
 - (void)setupBackground {
     self.backgroundGradient = [CAGradientLayer layer];
     self.backgroundGradient.colors = @[
