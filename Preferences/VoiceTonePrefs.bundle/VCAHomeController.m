@@ -70,9 +70,9 @@
     [stack addArrangedSubview:[self mediaCard]];
     [stack addArrangedSubview:[self enableRow]];
     [stack addArrangedSubview:[self sectionTitle:@"TÙY CHỈNH"]];
-    [stack addArrangedSubview:[self sectionWithTitle:@"Tùy chỉnh giọng nói" symbol:@"slider.horizontal.3" color:[UIColor systemPurpleColor] action:nil]];
+    [stack addArrangedSubview:[self sectionWithTitle:@"Tùy chỉnh giọng nói" symbol:@"slider.horizontal.3" color:UIColor.systemPurpleColor action:nil]];
     [stack addArrangedSubview:[self sectionTitle:@"GIỌNG NÓI"]];
-    [stack addArrangedSubview:[self sectionWithTitle:@"Chọn giọng nữ" symbol:@"person.wave.2.fill" color:[UIColor systemPinkColor] action:@selector(openVoiceController)]];
+    [stack addArrangedSubview:[self sectionWithTitle:@"Chọn giọng nữ" symbol:@"person.wave.2.fill" color:UIColor.systemPinkColor action:@selector(openVoiceController)]];
 }
 
 - (UIView *)headerView {
@@ -93,7 +93,7 @@
     badge.text = @"v1.0.0";
     badge.textColor = [UIColor colorWithRed:0.82 green:0.72 blue:1 alpha:1];
     badge.font = [UIFont systemFontOfSize:11 weight:UIFontWeightBold];
-    badge.backgroundColor = [[UIColor systemPurpleColor] colorWithAlphaComponent:0.25];
+    badge.backgroundColor = [UIColor colorWithRed:0.55 green:0.36 blue:0.95 alpha:0.25];
     badge.layer.cornerRadius = 9;
     badge.clipsToBounds = YES;
     badge.textAlignment = NSTextAlignmentCenter;
@@ -362,7 +362,15 @@
 - (void)openVoiceController {
     VCAVoiceController *controller = [[VCAVoiceController alloc] init];
     controller.title = @"Chọn giọng nữ";
-    [self.navigationController pushViewController:controller animated:YES];
+
+    if (self.navigationController) {
+        [self.navigationController pushViewController:controller animated:YES];
+        return;
+    }
+
+    UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:controller];
+    navigation.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self presentViewController:navigation animated:YES completion:nil];
 }
 
 @end

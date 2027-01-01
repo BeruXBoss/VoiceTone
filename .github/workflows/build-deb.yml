@@ -19,7 +19,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install build tools
+      - name: Install RootHide Theos
         run: |
           brew install ldid
           git clone --recursive https://github.com/roothide/theos.git "$HOME/theos"
@@ -33,7 +33,9 @@ jobs:
           make clean
           make package THEOS_PACKAGE_SCHEME=roothide
           mkdir -p release
-          cp packages/*.deb release/
+          deb="$(find packages -maxdepth 1 -type f -name '*.deb' -print -quit)"
+          test -n "$deb"
+          cp "$deb" release/com.beruxboss.voicetone_1.0.0_iphoneos-arm64e.deb
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4

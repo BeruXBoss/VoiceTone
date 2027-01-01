@@ -10,6 +10,7 @@ VoiceTone_CFLAGS = -fobjc-arc
 VoiceTone_FRAMEWORKS = Foundation AVFoundation
 VoiceTone_LIBRARIES = substrate
 VoiceTone_INSTALL_PATH = /Library/MobileSubstrate/DynamicLibraries
+VoiceTone_PLIST_FILES = VoiceTone.plist
 
 BUNDLE_NAME = VoiceTonePrefs
 VoiceTonePrefs_FILES = \
@@ -19,6 +20,10 @@ VoiceTonePrefs_FILES = \
 VoiceTonePrefs_CFLAGS = -fobjc-arc
 VoiceTonePrefs_FRAMEWORKS = Foundation UIKit AVFoundation QuartzCore
 VoiceTonePrefs_INSTALL_PATH = /Library/PreferenceBundles
+VoiceTonePrefs_INFO_PLIST = Preferences/VoiceTonePrefs.bundle/Info.plist
+VoiceTonePrefs_RESOURCE_FILES = \
+    Preferences/VoiceTonePrefs.bundle/entry.plist \
+    Preferences/VoiceTonePrefs.bundle/Root.plist
 
 include $(THEOS_MAKE_PATH)/tweak.mk
 include $(THEOS_MAKE_PATH)/bundle.mk
