@@ -53,20 +53,41 @@ jobs:
           git status --short
           git rev-parse HEAD
 
-      - name: Install RootHide Theos
+      - name: Install RootHide Theos and SDK
         shell: bash
         run: |
           set -euo pipefail
 
-          echo "Installing RootHide Theos..."
+          echo "Cloning RootHide Theos..."
+          git clone --recursive https://github.com/roothide/theos.git "$THEOS"
 
-          bash -c "$(curl -fsSL https://raw.githubusercontent.com/roothide/theos/master/bin/install-theos)"
+          echo "Installing a pinned iPhoneOS SDK without GitHub API calls..."
+          SDK_REPO="$RUNNER_TEMP/theos-sdks"
+          for attempt in 1 2 3; do
+            rm -rf "$SDK_REPO"
+            if git clone --depth 1 https://github.com/theos/sdks.git "$SDK_REPO"; then
+              break
+            fi
+
+            if [[ "$attempt" -eq 3 ]]; then
+              echo "::error::Unable to clone theos/sdks after 3 attempts."
+              exit 1
+            fi
+
+            echo "SDK download attempt $attempt failed; retrying in 20 seconds..."
+            sleep 20
+          done
+
+          test -d "$SDK_REPO/iPhoneOS16.5.sdk"
+          mkdir -p "$THEOS/sdks"
+          cp -R "$SDK_REPO/iPhoneOS16.5.sdk" "$THEOS/sdks/"
 
           test -f "$THEOS/makefiles/common.mk"
-          test -d "$THEOS/sdks"
+          test -d "$THEOS/sdks/iPhoneOS16.5.sdk"
 
-          echo "Theos installation verified."
+          echo "RootHide Theos and iPhoneOS16.5 SDK installed."
           echo "THEOS=$THEOS"
+          ls -ld "$THEOS/makefiles/common.mk" "$THEOS/sdks/iPhoneOS16.5.sdk"
 
       - name: Build RootHide DEB
         shell: bash
