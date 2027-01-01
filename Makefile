@@ -9,7 +9,7 @@ VoiceTone_FILES = Tweak/Tweak.x Live/VCAAudioInputAdapter.xm Live/VCARVCAdapter.
 VoiceTone_CFLAGS = -fobjc-arc
 VoiceTone_CFLAGS += -I$(THEOS_PROJECT_DIR)/Engine/RVCNative/include
 VoiceTone_CCFLAGS += -std=c++20
-VoiceTone_LDFLAGS += $(THEOS_PROJECT_DIR)/Engine/RVCNative/lib/librvcn.a -lc++
+VoiceTone_LDFLAGS += $(THEOS_PROJECT_DIR)/Engine/RVCNative/lib/librvcn.a
 VoiceTone_FRAMEWORKS = Foundation AVFoundation AudioToolbox CoreAudio
 VoiceTone_LIBRARIES = substrate
 VoiceTone_INSTALL_PATH = /Library/MobileSubstrate/DynamicLibraries

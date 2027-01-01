@@ -101,6 +101,51 @@ jobs:
           command -v ldid
           ldid -h >/dev/null 2>&1 || true
 
+      - name: Build universal RVC Native library
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cmake -S Engine/RVCNative -B build/rvcn-arm64e \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_SYSROOT=iphoneos \
+            -DCMAKE_OSX_ARCHITECTURES=arm64e \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/rvcn-arm64e --config Release --target rvcn --verbose
+
+          xcrun lipo -thin arm64 Engine/RVCNative/lib/librvcn.a \
+            -output "$RUNNER_TEMP/librvcn-arm64.a"
+          xcrun lipo -create \
+            "$RUNNER_TEMP/librvcn-arm64.a" \
+            build/rvcn-arm64e/lib/librvcn.a \
+            -output "$RUNNER_TEMP/librvcn-universal.a"
+          mv "$RUNNER_TEMP/librvcn-universal.a" Engine/RVCNative/lib/librvcn.a
+          xcrun lipo -info Engine/RVCNative/lib/librvcn.a
+
+          for arch in arm64 arm64e; do
+            xcrun nm -arch "$arch" -gU Engine/RVCNative/lib/librvcn.a \
+              > "$RUNNER_TEMP/rvcn-symbols-$arch.txt"
+            for symbol in \
+              rvcn_stream_config_init \
+              rvcn_stream_create \
+              rvcn_stream_process \
+              rvcn_stream_destroy; do
+              if ! grep -Fq "$symbol" "$RUNNER_TEMP/rvcn-symbols-$arch.txt"; then
+                echo "::error::Missing $symbol in RVC Native $arch slice."
+                exit 1
+              fi
+            done
+          done
+
+      - name: Upload universal RVC Native library
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoiceTone-RVCNative-iOS
+          path: Engine/RVCNative/lib/librvcn.a
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Build RootHide DEB
         shell: bash
         run: |
