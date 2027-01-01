@@ -5,8 +5,11 @@ THEOS_PACKAGE_SCHEME = roothide
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = VoiceTone
-VoiceTone_FILES = Tweak/Tweak.x Live/VCAAudioInputAdapter.xm
+VoiceTone_FILES = Tweak/Tweak.x Live/VCAAudioInputAdapter.xm Live/VCARVCAdapter.mm
 VoiceTone_CFLAGS = -fobjc-arc
+VoiceTone_CFLAGS += -I$(THEOS_PROJECT_DIR)/Engine/RVCNative/include
+VoiceTone_CCFLAGS += -std=c++20
+VoiceTone_LDFLAGS += $(THEOS_PROJECT_DIR)/Engine/RVCNative/lib/librvcn.a -lc++
 VoiceTone_FRAMEWORKS = Foundation AVFoundation AudioToolbox CoreAudio
 VoiceTone_LIBRARIES = substrate
 VoiceTone_INSTALL_PATH = /Library/MobileSubstrate/DynamicLibraries
