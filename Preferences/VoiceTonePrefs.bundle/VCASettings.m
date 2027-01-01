@@ -3,6 +3,7 @@
 
 static NSString * const VCASettingsDomain = @"com.beruxboss.voicetone";
 static NSString * const VCAEnabledKey = @"enabled";
+static NSString * const VCALiveEnabledKey = @"liveEnabled";
 static NSString * const VCASelectedVoiceKey = @"selectedVoiceKey";
 static CFStringRef const VCADarwinNotification = CFSTR("com.beruxboss.voicetone.settingschanged");
 
@@ -24,6 +25,15 @@ static NSArray<NSString *> *VCAValidVoiceKeys(void) {
 
 + (void)setEnabled:(BOOL)enabled {
     [[self defaults] setBool:enabled forKey:VCAEnabledKey];
+    [self postSettingsChangedNotification];
+}
+
++ (BOOL)isLiveEnabled {
+    return [[self defaults] boolForKey:VCALiveEnabledKey];
+}
+
++ (void)setLiveEnabled:(BOOL)enabled {
+    [[self defaults] setBool:enabled forKey:VCALiveEnabledKey];
     [self postSettingsChangedNotification];
 }
 
