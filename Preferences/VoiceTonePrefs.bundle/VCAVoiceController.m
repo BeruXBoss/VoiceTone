@@ -234,7 +234,6 @@ static NSString * const VCAToneCellID = @"VCAToneCard";
     button.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightBold];
     button.backgroundColor = [UIColor colorWithRed:0.94 green:0.91 blue:1 alpha:1];
     button.layer.cornerRadius = 17;
-    button.contentEdgeInsets = UIEdgeInsetsMake(9, 12, 9, 12);
     [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     return button;
 }
