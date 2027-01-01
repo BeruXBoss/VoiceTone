@@ -4,11 +4,18 @@
 <dict>
     <key>entry</key>
     <dict>
-        <key>bundle</key><string>VoiceTonePrefs</string>
-        <key>cell</key><string>PSLinkCell</string>
-        <key>detail</key><string>VCAHomeController</string>
-        <key>isController</key><true/>
-        <key>label</key><string>Voice Tone</string>
+        <key>bundle</key>
+        <string>VoiceTonePrefs</string>
+        <key>cell</key>
+        <string>PSLinkCell</string>
+        <key>detail</key>
+        <string>VCAHomeController</string>
+        <key>isController</key>
+        <true/>
+        <key>label</key>
+        <string>Voice Tone</string>
+        <key>title</key>
+        <string>Voice Tone</string>
     </dict>
 </dict>
 </plist>
