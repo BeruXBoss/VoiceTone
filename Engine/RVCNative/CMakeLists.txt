@@ -15,15 +15,27 @@ target_include_directories(rvcn PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_options(rvcn PRIVATE
   -O3
   -DNDEBUG
-  -march=armv8-a
   -ffp-contract=off
-  -stdlib=libc++
 )
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  target_compile_options(rvcn PRIVATE -march=armv8-a -stdlib=libc++)
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64|ARM64")
+  target_compile_options(rvcn PRIVATE -march=armv8-a)
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+  target_compile_options(rvcn PRIVATE -mavx2 -mfma -mf16c)
+endif()
 find_package(Threads REQUIRED)
-target_link_libraries(rvcn PUBLIC Threads::Threads c++)
-target_link_options(rvcn INTERFACE -stdlib=libc++)
+if(APPLE)
+  target_link_libraries(rvcn PUBLIC Threads::Threads c++)
+  target_link_options(rvcn INTERFACE -stdlib=libc++)
+else()
+  target_link_libraries(rvcn PUBLIC Threads::Threads stdc++)
+endif()
 
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_capi.c")
-  add_executable(test_capi test_capi.c)
-  target_link_libraries(test_capi PRIVATE rvcn)
+option(RVCN_BUILD_TESTS "Build native API host tests" ON)
+if(RVCN_BUILD_TESTS AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  add_executable(rvcn_api_test tests/rvcn_api_test.c)
+  target_link_libraries(rvcn_api_test PRIVATE rvcn)
+  enable_testing()
+  add_test(NAME rvcn_api_test COMMAND rvcn_api_test)
 endif()

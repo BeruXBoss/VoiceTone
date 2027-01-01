@@ -101,6 +101,15 @@ jobs:
           command -v ldid
           ldid -h >/dev/null 2>&1 || true
 
+      - name: Run RVC Native host tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S Engine/RVCNative -B build/rvcn-host \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/rvcn-host --config Release --target rvcn_api_test
+          ctest --test-dir build/rvcn-host --output-on-failure
+
       - name: Build universal RVC Native library
         shell: bash
         run: |
@@ -169,11 +178,34 @@ jobs:
             exit 1
           fi
 
-          echo "Verifying preference bundle contents..."
+          echo "Verifying tweak and preference bundle contents..."
           VERIFY_DIR="$(mktemp -d)"
           # macOS runners have no dpkg-deb; bsdtar reads the ar container.
           tar -xf "$DEB_FILE" -C "$VERIFY_DIR"
           tar -xf "$VERIFY_DIR"/data.tar.* -C "$VERIFY_DIR"
+          TWEAK_DYLIB="$(find "$VERIFY_DIR" -path '*/VoiceTone.dylib' -print -quit)"
+          if [[ -z "$TWEAK_DYLIB" ]]; then
+            echo "::error::VoiceTone.dylib is missing from the package."
+            exit 1
+          fi
+          xcrun lipo -info "$TWEAK_DYLIB"
+          for arch in arm64 arm64e; do
+            xcrun nm -arch "$arch" -gU "$TWEAK_DYLIB" \
+              > "$RUNNER_TEMP/voicetone-symbols-$arch.txt"
+            for symbol in rvcn_stream_create rvcn_stream_process rvcn_stream_destroy; do
+              if ! grep -Fq "$symbol" "$RUNNER_TEMP/voicetone-symbols-$arch.txt"; then
+                echo "::error::Missing linked RVC symbol $symbol in VoiceTone $arch binary."
+                exit 1
+              fi
+            done
+          done
+
+          COPYRIGHT_FILE="$(find "$VERIFY_DIR" -path '*/usr/share/doc/com.beruxboss.voicetone/copyright' -print -quit)"
+          if [[ -z "$COPYRIGHT_FILE" ]] || ! grep -Fq 'Copyright (c) 2026 w-okada' "$COPYRIGHT_FILE"; then
+            echo "::error::Upstream RVC Native copyright notice is missing from the package."
+            exit 1
+          fi
+
           INFO_PLIST="$(find "$VERIFY_DIR" -path '*/VoiceTonePrefs.bundle/Info.plist' -print -quit)"
           if [[ -z "$INFO_PLIST" ]]; then
             echo "::error::VoiceTonePrefs.bundle is missing Info.plist."

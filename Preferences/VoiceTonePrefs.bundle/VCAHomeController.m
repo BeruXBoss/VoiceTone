@@ -1,6 +1,7 @@
 #import "VCAHomeController.h"
 #import "VCASettings.h"
 #import "VCAVoiceController.h"
+#import "VoiceTone/ModelManager/VCAModelManager.h"
 #import <math.h>
 #import <QuartzCore/QuartzCore.h>
 #import <os/log.h>
@@ -9,6 +10,11 @@
 @property (nonatomic, strong) CAGradientLayer *backgroundGradient;
 @property (nonatomic, strong) UISwitch *enabledSwitch;
 @property (nonatomic, strong) UILabel *enabledStatusLabel;
+@property (nonatomic, strong) UISwitch *liveSwitch;
+@property (nonatomic, strong) UILabel *liveStatusLabel;
+@property (nonatomic, strong) UISlider *pitchSlider;
+@property (nonatomic, strong) UISlider *indexSlider;
+@property (nonatomic, strong) UISlider *protectSlider;
 @end
 
 @implementation VCAHomeController
@@ -61,6 +67,24 @@
     [super viewWillAppear:animated];
     self.enabledSwitch.on = [VCASettings isEnabled];
     self.enabledStatusLabel.text = self.enabledSwitch.isOn ? @"Đang bật" : @"Đang tắt";
+    self.liveSwitch.on = [VCASettings isLiveEnabled];
+    NSString *modelPath = [VCASettings selectedRVCModelPath];
+    NSError *probeError = nil;
+    VCAModelMetadata *metadata = modelPath.length > 0
+        ? [[VCAModelManager sharedManager] probeModelAtPath:modelPath error:&probeError]
+        : nil;
+    BOOL usableModel = metadata != nil;
+    self.liveSwitch.enabled = usableModel;
+    if (!usableModel) {
+        self.liveStatusLabel.text = modelPath.length > 0 ? @"Model Invalid" : @"Model Missing";
+    } else {
+        NSString *engineState = [VCASettings rvcEngineState];
+        self.liveStatusLabel.text = engineState.length > 0
+            ? engineState : @"Ready";
+    }
+    self.pitchSlider.value = [VCASettings rvcPitch];
+    self.indexSlider.value = [VCASettings rvcIndexRate];
+    self.protectSlider.value = [VCASettings rvcProtect];
 }
 
 - (void)setupBackground {
@@ -103,6 +127,7 @@
     [stack addArrangedSubview:liveTitle];
     [stack setCustomSpacing:8 afterView:liveTitle];
     [stack addArrangedSubview:[self liveVoiceRow]];
+    [stack addArrangedSubview:[self rvcControlPanel]];
 
     self.table.tableHeaderView = header;
 }
@@ -195,36 +220,138 @@
     UIView *row = [UIView new];
     UILabel *label = [UILabel new];
     label.text = @"VoiceTone Live (micro)";
-    label.textColor = [UIColor colorWithWhite:0.65 alpha:1];
+    label.textColor = UIColor.whiteColor;
     label.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
 
-    UILabel *note = [UILabel new];
-    note.text = @"Chưa khả dụng";
-    note.textColor = [UIColor colorWithWhite:0.55 alpha:1];
-    note.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
+    self.liveStatusLabel = [UILabel new];
+    self.liveStatusLabel.text = @"Model Missing";
+    self.liveStatusLabel.textColor = [UIColor colorWithWhite:0.55 alpha:1];
+    self.liveStatusLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
 
-    UIStackView *labels = [[UIStackView alloc] initWithArrangedSubviews:@[label, note]];
+    UIStackView *labels = [[UIStackView alloc] initWithArrangedSubviews:@[label, self.liveStatusLabel]];
     labels.translatesAutoresizingMaskIntoConstraints = NO;
     labels.axis = UILayoutConstraintAxisVertical;
     labels.spacing = 3;
 
-    // Stays off and disabled until a microphone engine exists.
-    UISwitch *liveSwitch = [UISwitch new];
-    liveSwitch.translatesAutoresizingMaskIntoConstraints = NO;
-    liveSwitch.on = NO;
-    liveSwitch.enabled = NO;
+    self.liveSwitch = [UISwitch new];
+    self.liveSwitch.translatesAutoresizingMaskIntoConstraints = NO;
+    self.liveSwitch.on = [VCASettings isLiveEnabled];
+    self.liveSwitch.enabled = NO;
+    self.liveSwitch.onTintColor = [UIColor colorWithRed:0.58 green:0.34 blue:0.95 alpha:1];
+    [self.liveSwitch addTarget:self action:@selector(liveChanged:) forControlEvents:UIControlEventValueChanged];
 
     [row addSubview:labels];
-    [row addSubview:liveSwitch];
+    [row addSubview:self.liveSwitch];
     [NSLayoutConstraint activateConstraints:@[
         [row.heightAnchor constraintEqualToConstant:54],
         [labels.leadingAnchor constraintEqualToAnchor:row.leadingAnchor constant:4],
         [labels.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
-        [labels.trailingAnchor constraintLessThanOrEqualToAnchor:liveSwitch.leadingAnchor constant:-12],
-        [liveSwitch.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-4],
-        [liveSwitch.centerYAnchor constraintEqualToAnchor:row.centerYAnchor]
+        [labels.trailingAnchor constraintLessThanOrEqualToAnchor:self.liveSwitch.leadingAnchor constant:-12],
+        [self.liveSwitch.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-4],
+        [self.liveSwitch.centerYAnchor constraintEqualToAnchor:row.centerYAnchor]
     ]];
     return row;
+}
+
+- (void)liveChanged:(UISwitch *)sender {
+    [VCASettings setLiveEnabled:sender.isOn];
+    self.liveStatusLabel.text = sender.isOn ? @"Engine Initializing" : @"Engine Not Initialized";
+}
+
+- (UIView *)rvcControlPanel {
+    UIView *card = [self darkCard];
+    UIStackView *stack = [[UIStackView alloc] init];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 10;
+    [card addSubview:stack];
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:14],
+        [stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14],
+        [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14],
+        [stack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-14]
+    ]];
+
+    UILabel *title = [UILabel new];
+    title.text = @"RVC PARAMETERS";
+    title.textColor = [UIColor colorWithWhite:0.72 alpha:1];
+    title.font = [UIFont systemFontOfSize:11 weight:UIFontWeightBold];
+    [stack addArrangedSubview:title];
+
+    [stack addArrangedSubview:[self parameterSlider:@"Pitch"
+                                               value:[VCASettings rvcPitch]
+                                                 min:-48.f
+                                                 max:48.f
+                                             action:@selector(pitchChanged:)]];
+    [stack addArrangedSubview:[self parameterSlider:@"Index rate"
+                                               value:[VCASettings rvcIndexRate]
+                                                 min:0.f
+                                                 max:1.f
+                                             action:@selector(indexChanged:)]];
+    [stack addArrangedSubview:[self parameterSlider:@"Protect"
+                                               value:[VCASettings rvcProtect]
+                                                 min:0.f
+                                                 max:0.5f
+                                             action:@selector(protectChanged:)]];
+
+    UILabel *f0Label = [UILabel new];
+    f0Label.text = @"F0 method";
+    f0Label.textColor = UIColor.whiteColor;
+    f0Label.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    UISegmentedControl *f0 = [[UISegmentedControl alloc] initWithItems:@[@"Rolling", @"Full"]];
+    f0.translatesAutoresizingMaskIntoConstraints = NO;
+    f0.selectedSegmentIndex = [[VCASettings rvcF0Method] isEqualToString:@"full"] ? 1 : 0;
+    [f0 addTarget:self action:@selector(f0Changed:) forControlEvents:UIControlEventValueChanged];
+    UIStackView *f0Row = [[UIStackView alloc] initWithArrangedSubviews:@[f0Label, f0]];
+    f0Row.axis = UILayoutConstraintAxisHorizontal;
+    f0Row.distribution = UIStackViewDistributionFill;
+    f0Row.spacing = 12;
+    [f0.widthAnchor constraintEqualToConstant:190].active = YES;
+    [stack addArrangedSubview:f0Row];
+    return card;
+}
+
+- (UIView *)parameterSlider:(NSString *)title
+                      value:(float)value
+                        min:(float)min
+                        max:(float)max
+                      action:(SEL)action {
+    UILabel *label = [UILabel new];
+    label.text = title;
+    label.textColor = UIColor.whiteColor;
+    label.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    UISlider *slider = [UISlider new];
+    slider.translatesAutoresizingMaskIntoConstraints = NO;
+    slider.minimumValue = min;
+    slider.maximumValue = max;
+    slider.value = value;
+    slider.tintColor = [UIColor colorWithRed:0.58 green:0.34 blue:0.95 alpha:1];
+    [slider addTarget:self action:action forControlEvents:UIControlEventValueChanged];
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[label, slider]];
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    row.axis = UILayoutConstraintAxisHorizontal;
+    row.spacing = 10;
+    [slider.widthAnchor constraintGreaterThanOrEqualToConstant:150].active = YES;
+    if ([title isEqualToString:@"Pitch"]) self.pitchSlider = slider;
+    else if ([title isEqualToString:@"Index rate"]) self.indexSlider = slider;
+    else if ([title isEqualToString:@"Protect"]) self.protectSlider = slider;
+    return row;
+}
+
+- (void)pitchChanged:(UISlider *)sender {
+    [VCASettings setRVCPitch:sender.value];
+}
+
+- (void)indexChanged:(UISlider *)sender {
+    [VCASettings setRVCIndexRate:sender.value];
+}
+
+- (void)protectChanged:(UISlider *)sender {
+    [VCASettings setRVCProtect:sender.value];
+}
+
+- (void)f0Changed:(UISegmentedControl *)sender {
+    [VCASettings setRVCF0Method:sender.selectedSegmentIndex == 1 ? @"full" : @"rolling"];
 }
 
 - (UIView *)sectionTitle:(NSString *)text {

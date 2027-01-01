@@ -1,7 +1,10 @@
 #import "VCAVoiceController.h"
 #import "VCASettings.h"
+#import "VoiceTone/ModelManager/VCAModelManager.h"
+#import "VoiceTone/ModelManager/VCAPathHelper.h"
 #import <AVFoundation/AVFoundation.h>
 #import <QuartzCore/QuartzCore.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 @interface VCAToneCard : UICollectionViewCell
 @property (nonatomic, strong) UILabel *numberLabel;
@@ -70,7 +73,7 @@
 - (void)configureNumber:(NSString *)number name:(NSString *)name active:(BOOL)active {
     self.numberLabel.text = number;
     self.nameLabel.text = name;
-    self.statusLabel.text = active ? @"Đang hoạt động" : @"Sẵn sàng";
+    self.statusLabel.text = active ? @"Đang chọn" : @"Profile TTS";
 
     if (active) {
         UIColor *cyan = [UIColor colorWithRed:0.20 green:0.88 blue:1 alpha:1];
@@ -99,7 +102,8 @@
 }
 @end
 
-@interface VCAVoiceController () <UICollectionViewDataSource, UICollectionViewDelegateFlowLayout>
+@interface VCAVoiceController () <UICollectionViewDataSource, UICollectionViewDelegateFlowLayout,
+                                   UIDocumentPickerDelegate>
 @property (nonatomic, strong) UICollectionView *collectionView;
 @property (nonatomic, strong) NSArray<NSDictionary *> *voices;
 @property (nonatomic, copy) NSString *selectedVoiceKey;
@@ -213,6 +217,10 @@ static NSString * const VCAToneCellID = @"VCAToneCard";
     buttons.spacing = 8;
     [bar addSubview:buttons];
 
+    UIButton *rvc = [self testButton:@"Chọn RVC" action:@selector(selectRVCModel)];
+    rvc.translatesAutoresizingMaskIntoConstraints = NO;
+    [bar addSubview:rvc];
+
     [NSLayoutConstraint activateConstraints:@[
         [bar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [bar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
@@ -222,6 +230,10 @@ static NSString * const VCAToneCellID = @"VCAToneCard";
         [left.centerYAnchor constraintEqualToAnchor:bar.centerYAnchor constant:-2],
         [wave.widthAnchor constraintEqualToConstant:27],
         [wave.heightAnchor constraintEqualToConstant:22],
+        [rvc.leadingAnchor constraintEqualToAnchor:left.trailingAnchor constant:10],
+        [rvc.centerYAnchor constraintEqualToAnchor:bar.centerYAnchor constant:-2],
+        [rvc.widthAnchor constraintEqualToConstant:82],
+        [rvc.heightAnchor constraintEqualToConstant:34],
         [buttons.trailingAnchor constraintEqualToAnchor:bar.trailingAnchor constant:-13],
         [buttons.centerYAnchor constraintEqualToAnchor:bar.centerYAnchor constant:-2]
     ]];
@@ -272,6 +284,136 @@ static NSString * const VCAToneCellID = @"VCAToneCard";
 
 - (void)playWait {
     [self speak:@"Đợi chút nhé, tôi sẽ quay lại ngay."];
+}
+
+- (void)selectRVCModel {
+    NSString *selected = [VCASettings selectedRVCModelPath];
+    NSArray<NSString *> *models =
+        [[VCAModelManager sharedManager] scanModelsInDirectory:[VCAPathHelper voiceToneModelsURL]];
+
+    UIAlertController *alert =
+        [UIAlertController alertControllerWithTitle:@"Chọn mô hình RVC"
+                                            message:models.count == 0
+                                                ? @"Chưa có model RVC hợp lệ trong thư mục VoiceTone Models."
+                                                : @"Chỉ model được probe thành công mới có thể được chọn."
+                                     preferredStyle:UIAlertControllerStyleActionSheet];
+    for (NSString *path in models) {
+        NSError *error = nil;
+        VCAModelMetadata *metadata =
+            [[VCAModelManager sharedManager] probeModelAtPath:path error:&error];
+        NSString *title = metadata
+            ? [NSString stringWithFormat:@"%@ — %@", metadata.name, metadata.compatibility]
+            : [path.lastPathComponent stringByAppendingString:@" — Model Invalid"];
+        UIAlertAction *action =
+            [UIAlertAction actionWithTitle:title
+                                     style:UIAlertActionStyleDefault
+                                   handler:^(UIAlertAction * _Nonnull) {
+                if (metadata) {
+                    [VCASettings setSelectedRVCModelPath:path];
+                    [VCASettings setRVCEngineState:@"Engine Not Initialized"];
+                } else {
+                    [VCASettings setSelectedRVCModelPath:nil];
+                    [VCASettings setLiveEnabled:NO];
+                    [VCASettings setRVCEngineState:@"Model Invalid"];
+                }
+            }];
+        [alert addAction:action];
+    }
+    if (selected.length > 0) {
+        [alert addAction:[UIAlertAction actionWithTitle:@"Bỏ chọn mô hình"
+                                                  style:UIAlertActionStyleDestructive
+                                                handler:^(UIAlertAction * _Nonnull) {
+            [VCASettings setSelectedRVCModelPath:nil];
+            [VCASettings setLiveEnabled:NO];
+            [VCASettings setRVCEngineState:@"Model Missing"];
+        }]];
+    }
+    [alert addAction:[UIAlertAction actionWithTitle:@"Nhập file .pth"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction * _Nonnull) {
+        UIDocumentPickerViewController *picker;
+        if (@available(iOS 14.0, *)) {
+            picker = [[UIDocumentPickerViewController alloc]
+                      initForOpeningContentTypes:@[[UTType importedFromData:@"public.data"]]
+                      asCopy:YES];
+        } else {
+            picker = [[UIDocumentPickerViewController alloc]
+                      initWithDocumentTypes:@[@"public.data"] inMode:UIDocumentPickerModeImport];
+        }
+        picker.delegate = self;
+        [self presentViewController:picker animated:YES completion:nil];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Đóng"
+                                              style:UIAlertActionStyleCancel
+                                            handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController *)controller
+didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    NSURL *url = urls.firstObject;
+    if (!url || ![url.pathExtension.lowercaseString isEqualToString:@"pth"]) {
+        [self showRVCImportError:@"Chỉ hỗ trợ file mô hình RVC .pth."];
+        return;
+    }
+
+    NSError *error = nil;
+    if (![VCAPathHelper ensureVoiceToneDirectoriesWithError:&error]) {
+        [self showRVCImportError:error.localizedDescription ?: @"Không thể tạo thư mục VoiceTone."];
+        return;
+    }
+    NSURL *models = [VCAPathHelper voiceToneModelsURL];
+    NSURL *destination = [models URLByAppendingPathComponent:url.lastPathComponent];
+    BOOL isStarted = [url startAccessingSecurityScopedResource];
+    BOOL copied = [NSFileManager.defaultManager copyItemAtURL:url
+                                                        toURL:destination
+                                                        error:&error];
+    if (copied) {
+        NSURL *sourceDirectory = url.URLByDeletingLastPathComponent;
+        NSDirectoryEnumerator *enumerator =
+            [NSFileManager.defaultManager enumeratorAtURL:sourceDirectory
+                              includingPropertiesForKeys:nil
+                                                 options:NSDirectoryEnumerationSkipsHiddenFiles
+                                            errorHandler:nil];
+        for (NSURL *source in enumerator) {
+            NSString *name = source.lastPathComponent.lowercaseString;
+            BOOL dependency = [name hasSuffix:@".pt"] ||
+                              [name containsString:@"hubert"] ||
+                              [name containsString:@"rmvpe"] ||
+                              [name containsString:@"astraf0"] ||
+                              [name hasSuffix:@".index"];
+            if (!dependency) continue;
+            NSURL *dependencyDestination =
+                [models URLByAppendingPathComponent:source.lastPathComponent];
+            [NSFileManager.defaultManager removeItemAtURL:dependencyDestination error:nil];
+            [NSFileManager.defaultManager copyItemAtURL:source
+                                                  toURL:dependencyDestination
+                                                  error:nil];
+        }
+    }
+    if (isStarted) [url stopAccessingSecurityScopedResource];
+    if (!copied) {
+        [self showRVCImportError:error.localizedDescription ?: @"Không thể nhập mô hình."];
+        return;
+    }
+
+    VCAModelMetadata *metadata =
+        [[VCAModelManager sharedManager] probeModelAtPath:destination.path error:&error];
+    if (!metadata) {
+        [self showRVCImportError:error.localizedDescription ?: @"Model .pth không được RVC engine hỗ trợ."];
+        return;
+    }
+    [VCASettings setSelectedRVCModelPath:destination.path];
+    [VCASettings setRVCEngineState:@"Engine Not Initialized"];
+}
+
+- (void)showRVCImportError:(NSString *)message {
+    UIAlertController *alert =
+        [UIAlertController alertControllerWithTitle:@"Không thể nhập mô hình"
+                                            message:message
+                                     preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Đóng" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 @end

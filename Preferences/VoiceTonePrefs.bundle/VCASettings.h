@@ -9,6 +9,18 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)setLiveEnabled:(BOOL)enabled;
 + (NSString *)selectedVoiceKey;
 + (void)setSelectedVoiceKey:(NSString *)voiceKey;
++ (nullable NSString *)selectedRVCModelPath;
++ (void)setSelectedRVCModelPath:(nullable NSString *)modelPath;
++ (float)rvcPitch;
++ (void)setRVCPitch:(float)pitch;
++ (float)rvcIndexRate;
++ (void)setRVCIndexRate:(float)indexRate;
++ (float)rvcProtect;
++ (void)setRVCProtect:(float)protect;
++ (NSString *)rvcF0Method;
++ (void)setRVCF0Method:(NSString *)method;
++ (nullable NSString *)rvcEngineState;
++ (void)setRVCEngineState:(nullable NSString *)state;
 + (void)postSettingsChangedNotification;
 @end
 
