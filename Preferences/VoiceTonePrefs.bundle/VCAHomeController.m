@@ -2,6 +2,7 @@
 #import "VCASettings.h"
 #import "VCAVoiceController.h"
 #import <QuartzCore/QuartzCore.h>
+#import <os/log.h>
 
 @interface VCAHomeController ()
 @property (nonatomic, strong) CAGradientLayer *backgroundGradient;
@@ -10,7 +11,24 @@
 
 @implementation VCAHomeController
 
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        os_log(OS_LOG_DEFAULT, "[VoiceTone] init class=%{public}@", NSStringFromClass([self class]));
+    }
+    return self;
+}
+
+- (instancetype)initWithNibName:(NSString *)nibNameOrNil bundle:(NSBundle *)nibBundleOrNil {
+    self = [super initWithNibName:nibNameOrNil bundle:nibBundleOrNil];
+    if (self) {
+        os_log(OS_LOG_DEFAULT, "[VoiceTone] initWithNibName class=%{public}@", NSStringFromClass([self class]));
+    }
+    return self;
+}
+
 - (void)viewDidLoad {
+    os_log(OS_LOG_DEFAULT, "[VoiceTone] viewDidLoad class=%{public}@", NSStringFromClass([self class]));
     [super viewDidLoad];
     self.title = @"Voice Tone";
     self.view.backgroundColor = UIColor.blackColor;
