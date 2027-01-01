@@ -9,6 +9,7 @@
 @property (nonatomic, strong) CAGradientLayer *backgroundGradient;
 @property (nonatomic, strong) UISwitch *enabledSwitch;
 @property (nonatomic, strong) UISwitch *liveEnabledSwitch;
+@property (nonatomic, strong) UILabel *enabledStatusLabel;
 @end
 
 @implementation VCAHomeController
@@ -60,6 +61,7 @@
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     self.enabledSwitch.on = [VCASettings isEnabled];
+    self.enabledStatusLabel.text = self.enabledSwitch.isOn ? @"Đang bật" : @"Đang tắt";
     self.liveEnabledSwitch.on = [VCASettings isLiveEnabled];
 }
 
@@ -70,7 +72,7 @@
         (__bridge id)[UIColor colorWithRed:0.07 green:0.06 blue:0.12 alpha:1].CGColor,
         (__bridge id)[UIColor colorWithRed:0.35 green:0.10 blue:0.30 alpha:1].CGColor
     ];
-    self.backgroundGradient.locations = @[@0.0, @0.55, @1.0];
+    self.backgroundGradient.locations = @[@0.0, @0.5, @1.0];
     self.backgroundGradient.startPoint = CGPointMake(0, 0);
     self.backgroundGradient.endPoint = CGPointMake(1, 1);
     [self.view.layer insertSublayer:self.backgroundGradient atIndex:0];
@@ -82,7 +84,7 @@
     UIStackView *stack = [[UIStackView alloc] init];
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     stack.axis = UILayoutConstraintAxisVertical;
-    stack.spacing = 19;
+    stack.spacing = 16;
     [header addSubview:stack];
 
     [NSLayoutConstraint activateConstraints:@[
@@ -99,9 +101,11 @@
     [stack addArrangedSubview:[self enableRow]];
     [stack addArrangedSubview:[self liveEnableRow]];
     [stack addArrangedSubview:[self sectionTitle:@"TÙY CHỈNH"]];
-    [stack addArrangedSubview:[self sectionWithTitle:@"Tùy chỉnh giọng nói" symbol:@"slider.horizontal.3" color:UIColor.systemPurpleColor action:nil]];
-    [stack addArrangedSubview:[self sectionTitle:@"GIỌNG NÓI"]];
-    [stack addArrangedSubview:[self sectionWithTitle:@"Chọn giọng nữ" symbol:@"person.wave.2.fill" color:UIColor.systemPinkColor action:@selector(openVoiceController)]];
+    [stack addArrangedSubview:[self sectionWithTitle:@"Tùy chỉnh giọng nói" subtitle:@"Pitch, tốc độ, cao độ" symbol:@"slider.horizontal.3" color:UIColor.systemPurpleColor action:nil]];
+    UIView *voiceSection = [self sectionTitle:@"GIỌNG NÓI"];
+    [stack addArrangedSubview:voiceSection];
+    [stack setCustomSpacing:8 afterView:voiceSection];
+    [stack addArrangedSubview:[self sectionWithTitle:@"Chọn giọng nữ" subtitle:@"Tự nhiên, Ngọt ngào, Trong trẻo, Dịu dàng" symbol:@"person.wave.2.fill" color:UIColor.systemPurpleColor action:@selector(openVoiceController)]];
 
     self.table.tableHeaderView = header;
 }
@@ -128,7 +132,7 @@
     badge.text = @"v1.0.0";
     badge.textColor = [UIColor colorWithRed:0.82 green:0.72 blue:1 alpha:1];
     badge.font = [UIFont systemFontOfSize:11 weight:UIFontWeightBold];
-    badge.backgroundColor = [UIColor colorWithRed:0.55 green:0.36 blue:0.95 alpha:0.25];
+    badge.backgroundColor = [UIColor colorWithRed:0.55 green:0.36 blue:0.95 alpha:0.16];
     badge.layer.cornerRadius = 9;
     badge.clipsToBounds = YES;
     badge.textAlignment = NSTextAlignmentCenter;
@@ -142,8 +146,8 @@
         [row.bottomAnchor constraintEqualToAnchor:v.bottomAnchor],
         [row.leadingAnchor constraintEqualToAnchor:v.leadingAnchor],
         [row.trailingAnchor constraintLessThanOrEqualToAnchor:v.trailingAnchor],
-        [badge.widthAnchor constraintGreaterThanOrEqualToConstant:48],
-        [badge.heightAnchor constraintEqualToConstant:23]
+        [badge.widthAnchor constraintGreaterThanOrEqualToConstant:56],
+        [badge.heightAnchor constraintEqualToConstant:25]
     ]];
     return v;
 }
@@ -175,14 +179,14 @@
     UIStackView *stack = [[UIStackView alloc] init];
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     stack.axis = UILayoutConstraintAxisVertical;
-    stack.spacing = 15;
+    stack.spacing = 8;
     [card addSubview:stack];
 
     [NSLayoutConstraint activateConstraints:@[
-        [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:17],
-        [stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:17],
-        [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-17],
-        [stack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-17]
+        [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:12],
+        [stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:12],
+        [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-12],
+        [stack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-12]
     ]];
 
     UIView *top = [UIView new];
@@ -195,7 +199,7 @@
         (__bridge id)[UIColor colorWithRed:0.48 green:0.25 blue:0.95 alpha:1].CGColor,
         (__bridge id)[UIColor colorWithRed:0.95 green:0.30 blue:0.65 alpha:1].CGColor
     ];
-    gradient.frame = CGRectMake(0, 0, 78, 78);
+    gradient.frame = CGRectMake(0, 0, 64, 64);
     [cover.layer addSublayer:gradient];
 
     UIImageView *coverIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"waveform"]];
@@ -206,13 +210,13 @@
     UIStackView *bars = [[UIStackView alloc] init];
     bars.translatesAutoresizingMaskIntoConstraints = NO;
     bars.axis = UILayoutConstraintAxisVertical;
-    bars.spacing = 10;
+    bars.spacing = 7;
     for (NSNumber *width in @[@135, @95]) {
         UIView *bar = [UIView new];
         bar.backgroundColor = [UIColor colorWithWhite:1 alpha:0.13];
-        bar.layer.cornerRadius = 3;
+        bar.layer.cornerRadius = 2.5;
         [bar.widthAnchor constraintEqualToConstant:width.doubleValue].active = YES;
-        [bar.heightAnchor constraintEqualToConstant:7].active = YES;
+        [bar.heightAnchor constraintEqualToConstant:5].active = YES;
         [bars addArrangedSubview:bar];
     }
     UIImageView *wave = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"waveform"]];
@@ -233,12 +237,12 @@
         [row.leadingAnchor constraintEqualToAnchor:top.leadingAnchor],
         [row.trailingAnchor constraintLessThanOrEqualToAnchor:top.trailingAnchor],
         [row.bottomAnchor constraintEqualToAnchor:top.bottomAnchor],
-        [cover.widthAnchor constraintEqualToConstant:78],
-        [cover.heightAnchor constraintEqualToConstant:78],
+        [cover.widthAnchor constraintEqualToConstant:64],
+        [cover.heightAnchor constraintEqualToConstant:64],
         [coverIcon.centerXAnchor constraintEqualToAnchor:cover.centerXAnchor],
         [coverIcon.centerYAnchor constraintEqualToAnchor:cover.centerYAnchor],
-        [coverIcon.widthAnchor constraintEqualToConstant:32],
-        [coverIcon.heightAnchor constraintEqualToConstant:32]
+        [coverIcon.widthAnchor constraintEqualToConstant:26],
+        [coverIcon.heightAnchor constraintEqualToConstant:26]
     ]];
     [stack addArrangedSubview:top];
 
@@ -274,9 +278,9 @@
         [button setImage:[UIImage systemImageNamed:symbol] forState:UIControlStateNormal];
         button.tintColor = [UIColor colorWithRed:0.78 green:0.65 blue:1 alpha:1];
         button.backgroundColor = [UIColor colorWithWhite:1 alpha:0.07];
-        button.layer.cornerRadius = 20;
-        [button.widthAnchor constraintEqualToConstant:42].active = YES;
-        [button.heightAnchor constraintEqualToConstant:42].active = YES;
+        button.layer.cornerRadius = 18;
+        [button.widthAnchor constraintEqualToConstant:36].active = YES;
+        [button.heightAnchor constraintEqualToConstant:36].active = YES;
         [controls addArrangedSubview:button];
     }
     [stack addArrangedSubview:controls];
@@ -293,11 +297,22 @@
 
 - (UIView *)enableRow {
     UIView *row = [UIView new];
+    UIStackView *labels = [UIStackView new];
+    labels.translatesAutoresizingMaskIntoConstraints = NO;
+    labels.axis = UILayoutConstraintAxisVertical;
+    labels.spacing = 2;
+
     UILabel *label = [UILabel new];
-    label.translatesAutoresizingMaskIntoConstraints = NO;
     label.text = @"Bật";
     label.textColor = UIColor.whiteColor;
     label.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+
+    self.enabledStatusLabel = [UILabel new];
+    self.enabledStatusLabel.text = [VCASettings isEnabled] ? @"Đang bật" : @"Đang tắt";
+    self.enabledStatusLabel.textColor = [UIColor colorWithWhite:0.68 alpha:1];
+    self.enabledStatusLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
+    [labels addArrangedSubview:label];
+    [labels addArrangedSubview:self.enabledStatusLabel];
 
     self.enabledSwitch = [[UISwitch alloc] init];
     self.enabledSwitch.translatesAutoresizingMaskIntoConstraints = NO;
@@ -305,12 +320,12 @@
     self.enabledSwitch.on = [VCASettings isEnabled];
     [self.enabledSwitch addTarget:self action:@selector(toggleChanged:) forControlEvents:UIControlEventValueChanged];
 
-    [row addSubview:label];
+    [row addSubview:labels];
     [row addSubview:self.enabledSwitch];
     [NSLayoutConstraint activateConstraints:@[
-        [row.heightAnchor constraintEqualToConstant:44],
-        [label.leadingAnchor constraintEqualToAnchor:row.leadingAnchor constant:4],
-        [label.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
+        [row.heightAnchor constraintEqualToConstant:48],
+        [labels.leadingAnchor constraintEqualToAnchor:row.leadingAnchor constant:4],
+        [labels.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
         [self.enabledSwitch.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-4],
         [self.enabledSwitch.centerYAnchor constraintEqualToAnchor:row.centerYAnchor]
     ]];
@@ -319,6 +334,7 @@
 
 - (void)toggleChanged:(UISwitch *)sender {
     [VCASettings setEnabled:sender.isOn];
+    self.enabledStatusLabel.text = sender.isOn ? @"Đang bật" : @"Đang tắt";
 }
 
 - (UIView *)liveEnableRow {
@@ -376,7 +392,7 @@
     return label;
 }
 
-- (UIView *)sectionWithTitle:(NSString *)title symbol:(NSString *)symbol color:(UIColor *)color action:(SEL)action {
+- (UIView *)sectionWithTitle:(NSString *)title subtitle:(NSString *)subtitle symbol:(NSString *)symbol color:(UIColor *)color action:(SEL)action {
     UIView *card = [self darkCard];
     UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
     button.translatesAutoresizingMaskIntoConstraints = NO;
@@ -398,6 +414,18 @@
     name.textColor = UIColor.whiteColor;
     name.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
 
+    UILabel *detail = [UILabel new];
+    detail.translatesAutoresizingMaskIntoConstraints = NO;
+    detail.text = subtitle;
+    detail.textColor = [UIColor colorWithWhite:0.66 alpha:1];
+    detail.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
+    detail.numberOfLines = 1;
+
+    UIStackView *textStack = [[UIStackView alloc] initWithArrangedSubviews:@[name, detail]];
+    textStack.translatesAutoresizingMaskIntoConstraints = NO;
+    textStack.axis = UILayoutConstraintAxisVertical;
+    textStack.spacing = 3;
+
     UILabel *arrow = [UILabel new];
     arrow.translatesAutoresizingMaskIntoConstraints = NO;
     arrow.text = @">";
@@ -405,7 +433,7 @@
     arrow.font = [UIFont systemFontOfSize:19 weight:UIFontWeightMedium];
 
     [button addSubview:iconBox];
-    [button addSubview:name];
+    [button addSubview:textStack];
     [button addSubview:arrow];
 
     [NSLayoutConstraint activateConstraints:@[
@@ -422,8 +450,9 @@
         [icon.centerYAnchor constraintEqualToAnchor:iconBox.centerYAnchor],
         [icon.widthAnchor constraintEqualToConstant:19],
         [icon.heightAnchor constraintEqualToConstant:19],
-        [name.leadingAnchor constraintEqualToAnchor:iconBox.trailingAnchor constant:12],
-        [name.centerYAnchor constraintEqualToAnchor:button.centerYAnchor],
+        [textStack.leadingAnchor constraintEqualToAnchor:iconBox.trailingAnchor constant:12],
+        [textStack.centerYAnchor constraintEqualToAnchor:button.centerYAnchor],
+        [textStack.trailingAnchor constraintLessThanOrEqualToAnchor:arrow.leadingAnchor constant:-10],
         [arrow.trailingAnchor constraintEqualToAnchor:button.trailingAnchor constant:-15],
         [arrow.centerYAnchor constraintEqualToAnchor:button.centerYAnchor]
     ]];
