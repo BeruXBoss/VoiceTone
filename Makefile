@@ -1,0 +1,24 @@
+TARGET := iphone:clang:latest:15.0
+ARCHS = arm64e
+THEOS_PACKAGE_SCHEME = roothide
+
+include $(THEOS)/makefiles/common.mk
+
+TWEAK_NAME = VoiceTone
+VoiceTone_FILES = Tweak/Tweak.x
+VoiceTone_CFLAGS = -fobjc-arc
+VoiceTone_FRAMEWORKS = Foundation AVFoundation
+VoiceTone_LIBRARIES = substrate
+VoiceTone_INSTALL_PATH = /Library/MobileSubstrate/DynamicLibraries
+
+BUNDLE_NAME = VoiceTonePrefs
+VoiceTonePrefs_FILES = \
+    Preferences/VoiceTonePrefs.bundle/VCASettings.m \
+    Preferences/VoiceTonePrefs.bundle/VCAHomeController.m \
+    Preferences/VoiceTonePrefs.bundle/VCAVoiceController.m
+VoiceTonePrefs_CFLAGS = -fobjc-arc
+VoiceTonePrefs_FRAMEWORKS = Foundation UIKit AVFoundation QuartzCore
+VoiceTonePrefs_INSTALL_PATH = /Library/PreferenceBundles
+
+include $(THEOS_MAKE_PATH)/tweak.mk
+include $(THEOS_MAKE_PATH)/bundle.mk

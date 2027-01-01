@@ -1,0 +1,52 @@
+name: Build VoiceTone DEB
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build RootHide package
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          brew install ldid
+          git clone --recursive https://github.com/roothide/theos.git "$HOME/theos"
+          git clone https://github.com/theos/sdks.git "$HOME/theos/sdks"
+
+      - name: Build package
+        env:
+          THEOS: ${{ github.workspace }}/.theos
+        run: |
+          mv "$HOME/theos" "$THEOS"
+          make clean
+          make package THEOS_PACKAGE_SCHEME=roothide
+          mkdir -p release
+          cp packages/*.deb release/
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoiceTone-DEB
+          path: release/*.deb
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: VoiceTone ${{ github.ref_name }}
+          generate_release_notes: true
+          files: release/*.deb

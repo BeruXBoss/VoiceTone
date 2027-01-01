@@ -1,0 +1,368 @@
+#import "VCAHomeController.h"
+#import "VCASettings.h"
+#import "VCAVoiceController.h"
+#import <QuartzCore/QuartzCore.h>
+
+@interface VCAHomeController ()
+@property (nonatomic, strong) CAGradientLayer *backgroundGradient;
+@property (nonatomic, strong) UISwitch *enabledSwitch;
+@end
+
+@implementation VCAHomeController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"Voice Tone";
+    self.view.backgroundColor = UIColor.blackColor;
+    [self setupBackground];
+    [self setupInterface];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    self.backgroundGradient.frame = self.view.bounds;
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    self.enabledSwitch.on = [VCASettings isEnabled];
+}
+
+- (void)setupBackground {
+    self.backgroundGradient = [CAGradientLayer layer];
+    self.backgroundGradient.colors = @[
+        (__bridge id)[UIColor colorWithRed:0.30 green:0.12 blue:0.55 alpha:1].CGColor,
+        (__bridge id)[UIColor colorWithRed:0.07 green:0.06 blue:0.12 alpha:1].CGColor,
+        (__bridge id)[UIColor colorWithRed:0.35 green:0.10 blue:0.30 alpha:1].CGColor
+    ];
+    self.backgroundGradient.locations = @[@0.0, @0.55, @1.0];
+    self.backgroundGradient.startPoint = CGPointMake(0, 0);
+    self.backgroundGradient.endPoint = CGPointMake(1, 1);
+    [self.view.layer insertSublayer:self.backgroundGradient atIndex:0];
+}
+
+- (void)setupInterface {
+    UIScrollView *scroll = [[UIScrollView alloc] init];
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    scroll.showsVerticalScrollIndicator = NO;
+    [self.view addSubview:scroll];
+
+    UIStackView *stack = [[UIStackView alloc] init];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 19;
+    [scroll addSubview:stack];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [scroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        [stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:22],
+        [stack.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:20],
+        [stack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-20],
+        [stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-25],
+        [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-40]
+    ]];
+
+    [stack addArrangedSubview:[self headerView]];
+    [stack addArrangedSubview:[self pill:@"Hold the name for startup options"]];
+    [stack addArrangedSubview:[self mediaCard]];
+    [stack addArrangedSubview:[self enableRow]];
+    [stack addArrangedSubview:[self sectionTitle:@"TÙY CHỈNH"]];
+    [stack addArrangedSubview:[self sectionWithTitle:@"Tùy chỉnh giọng nói" symbol:@"slider.horizontal.3" color:[UIColor systemPurpleColor] action:nil]];
+    [stack addArrangedSubview:[self sectionTitle:@"GIỌNG NÓI"]];
+    [stack addArrangedSubview:[self sectionWithTitle:@"Chọn giọng nữ" symbol:@"person.wave.2.fill" color:[UIColor systemPinkColor] action:@selector(openVoiceController)]];
+}
+
+- (UIView *)headerView {
+    UIView *v = [UIView new];
+    UIStackView *row = [[UIStackView alloc] init];
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    row.axis = UILayoutConstraintAxisHorizontal;
+    row.alignment = UIStackViewAlignmentCenter;
+    row.spacing = 9;
+
+    UILabel *title = [UILabel new];
+    title.text = @"Voice Change Anime";
+    title.textColor = UIColor.whiteColor;
+    title.font = [UIFont systemFontOfSize:24 weight:UIFontWeightBold];
+    title.adjustsFontSizeToFitWidth = YES;
+
+    UILabel *badge = [UILabel new];
+    badge.text = @"v1.0.0";
+    badge.textColor = [UIColor colorWithRed:0.82 green:0.72 blue:1 alpha:1];
+    badge.font = [UIFont systemFontOfSize:11 weight:UIFontWeightBold];
+    badge.backgroundColor = [[UIColor systemPurpleColor] colorWithAlphaComponent:0.25];
+    badge.layer.cornerRadius = 9;
+    badge.clipsToBounds = YES;
+    badge.textAlignment = NSTextAlignmentCenter;
+
+    [row addArrangedSubview:title];
+    [row addArrangedSubview:badge];
+    [v addSubview:row];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [row.topAnchor constraintEqualToAnchor:v.topAnchor],
+        [row.bottomAnchor constraintEqualToAnchor:v.bottomAnchor],
+        [row.leadingAnchor constraintEqualToAnchor:v.leadingAnchor],
+        [row.trailingAnchor constraintLessThanOrEqualToAnchor:v.trailingAnchor],
+        [badge.widthAnchor constraintGreaterThanOrEqualToConstant:48],
+        [badge.heightAnchor constraintEqualToConstant:23]
+    ]];
+    return v;
+}
+
+- (UIView *)pill:(NSString *)text {
+    UILabel *label = [UILabel new];
+    label.text = text;
+    label.textColor = [UIColor colorWithWhite:0.82 alpha:1];
+    label.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
+    label.textAlignment = NSTextAlignmentCenter;
+
+    UIView *pill = [UIView new];
+    pill.backgroundColor = [UIColor colorWithWhite:1 alpha:0.08];
+    pill.layer.cornerRadius = 15;
+    [pill addSubview:label];
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+
+    [NSLayoutConstraint activateConstraints:@[
+        [label.topAnchor constraintEqualToAnchor:pill.topAnchor constant:9],
+        [label.bottomAnchor constraintEqualToAnchor:pill.bottomAnchor constant:-9],
+        [label.leadingAnchor constraintEqualToAnchor:pill.leadingAnchor constant:13],
+        [label.trailingAnchor constraintEqualToAnchor:pill.trailingAnchor constant:-13]
+    ]];
+    return pill;
+}
+
+- (UIView *)mediaCard {
+    UIView *card = [self darkCard];
+    UIStackView *stack = [[UIStackView alloc] init];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 15;
+    [card addSubview:stack];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:17],
+        [stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:17],
+        [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-17],
+        [stack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-17]
+    ]];
+
+    UIView *top = [UIView new];
+    UIView *cover = [UIView new];
+    cover.translatesAutoresizingMaskIntoConstraints = NO;
+    cover.layer.cornerRadius = 15;
+    cover.clipsToBounds = YES;
+    CAGradientLayer *gradient = [CAGradientLayer layer];
+    gradient.colors = @[
+        (__bridge id)[UIColor colorWithRed:0.48 green:0.25 blue:0.95 alpha:1].CGColor,
+        (__bridge id)[UIColor colorWithRed:0.95 green:0.30 blue:0.65 alpha:1].CGColor
+    ];
+    gradient.frame = CGRectMake(0, 0, 78, 78);
+    [cover.layer addSublayer:gradient];
+
+    UIImageView *coverIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"waveform"]];
+    coverIcon.translatesAutoresizingMaskIntoConstraints = NO;
+    coverIcon.tintColor = UIColor.whiteColor;
+    [cover addSubview:coverIcon];
+
+    UIStackView *bars = [[UIStackView alloc] init];
+    bars.translatesAutoresizingMaskIntoConstraints = NO;
+    bars.axis = UILayoutConstraintAxisVertical;
+    bars.spacing = 10;
+    for (NSNumber *width in @[@135, @95]) {
+        UIView *bar = [UIView new];
+        bar.backgroundColor = [UIColor colorWithWhite:1 alpha:0.13];
+        bar.layer.cornerRadius = 3;
+        [bar.widthAnchor constraintEqualToConstant:width.doubleValue].active = YES;
+        [bar.heightAnchor constraintEqualToConstant:7].active = YES;
+        [bars addArrangedSubview:bar];
+    }
+    UIImageView *wave = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"waveform"]];
+    wave.tintColor = [UIColor colorWithRed:0.72 green:0.50 blue:1 alpha:1];
+    [wave.widthAnchor constraintEqualToConstant:28].active = YES;
+    [wave.heightAnchor constraintEqualToConstant:22].active = YES;
+    [bars addArrangedSubview:wave];
+
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[cover, bars]];
+    row.axis = UILayoutConstraintAxisHorizontal;
+    row.alignment = UIStackViewAlignmentCenter;
+    row.spacing = 16;
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    [top addSubview:row];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [row.topAnchor constraintEqualToAnchor:top.topAnchor],
+        [row.leadingAnchor constraintEqualToAnchor:top.leadingAnchor],
+        [row.trailingAnchor constraintLessThanOrEqualToAnchor:top.trailingAnchor],
+        [row.bottomAnchor constraintEqualToAnchor:top.bottomAnchor],
+        [cover.widthAnchor constraintEqualToConstant:78],
+        [cover.heightAnchor constraintEqualToConstant:78],
+        [coverIcon.centerXAnchor constraintEqualToAnchor:cover.centerXAnchor],
+        [coverIcon.centerYAnchor constraintEqualToAnchor:cover.centerYAnchor],
+        [coverIcon.widthAnchor constraintEqualToConstant:32],
+        [coverIcon.heightAnchor constraintEqualToConstant:32]
+    ]];
+    [stack addArrangedSubview:top];
+
+    UIView *track = [UIView new];
+    track.backgroundColor = [UIColor colorWithWhite:1 alpha:0.12];
+    track.layer.cornerRadius = 2;
+    [track.heightAnchor constraintEqualToConstant:4].active = YES;
+    UIView *fill = [UIView new];
+    fill.translatesAutoresizingMaskIntoConstraints = NO;
+    fill.backgroundColor = [UIColor colorWithRed:0.70 green:0.42 blue:1 alpha:1];
+    fill.layer.cornerRadius = 2;
+    [track addSubview:fill];
+    [NSLayoutConstraint activateConstraints:@[
+        [fill.leadingAnchor constraintEqualToAnchor:track.leadingAnchor],
+        [fill.topAnchor constraintEqualToAnchor:track.topAnchor],
+        [fill.bottomAnchor constraintEqualToAnchor:track.bottomAnchor],
+        [fill.widthAnchor constraintEqualToAnchor:track.widthAnchor multiplier:0.32]
+    ]];
+    [stack addArrangedSubview:track];
+
+    UIStackView *times = [[UIStackView alloc] initWithArrangedSubviews:@[
+        [self timeLabel:@"1:11"], [self timeLabel:@"-2:32"]
+    ]];
+    times.axis = UILayoutConstraintAxisHorizontal;
+    times.distribution = UIStackViewDistributionEqualSpacing;
+    [stack addArrangedSubview:times];
+
+    UIStackView *controls = [UIStackView new];
+    controls.axis = UILayoutConstraintAxisHorizontal;
+    controls.distribution = UIStackViewDistributionEqualSpacing;
+    for (NSString *symbol in @[@"backward.fill", @"pause.fill", @"forward.fill"]) {
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+        [button setImage:[UIImage systemImageNamed:symbol] forState:UIControlStateNormal];
+        button.tintColor = [UIColor colorWithRed:0.78 green:0.65 blue:1 alpha:1];
+        button.backgroundColor = [UIColor colorWithWhite:1 alpha:0.07];
+        button.layer.cornerRadius = 20;
+        [button.widthAnchor constraintEqualToConstant:42].active = YES;
+        [button.heightAnchor constraintEqualToConstant:42].active = YES;
+        [controls addArrangedSubview:button];
+    }
+    [stack addArrangedSubview:controls];
+    return card;
+}
+
+- (UILabel *)timeLabel:(NSString *)text {
+    UILabel *label = [UILabel new];
+    label.text = text;
+    label.textColor = [UIColor colorWithWhite:0.60 alpha:1];
+    label.font = [UIFont monospacedDigitSystemFontOfSize:10 weight:UIFontWeightMedium];
+    return label;
+}
+
+- (UIView *)enableRow {
+    UIView *row = [UIView new];
+    UILabel *label = [UILabel new];
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    label.text = @"Bật";
+    label.textColor = UIColor.whiteColor;
+    label.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+
+    self.enabledSwitch = [[UISwitch alloc] init];
+    self.enabledSwitch.translatesAutoresizingMaskIntoConstraints = NO;
+    self.enabledSwitch.onTintColor = [UIColor colorWithRed:0.58 green:0.34 blue:0.95 alpha:1];
+    self.enabledSwitch.on = [VCASettings isEnabled];
+    [self.enabledSwitch addTarget:self action:@selector(toggleChanged:) forControlEvents:UIControlEventValueChanged];
+
+    [row addSubview:label];
+    [row addSubview:self.enabledSwitch];
+    [NSLayoutConstraint activateConstraints:@[
+        [row.heightAnchor constraintEqualToConstant:44],
+        [label.leadingAnchor constraintEqualToAnchor:row.leadingAnchor constant:4],
+        [label.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
+        [self.enabledSwitch.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-4],
+        [self.enabledSwitch.centerYAnchor constraintEqualToAnchor:row.centerYAnchor]
+    ]];
+    return row;
+}
+
+- (void)toggleChanged:(UISwitch *)sender {
+    [VCASettings setEnabled:sender.isOn];
+}
+
+- (UIView *)sectionTitle:(NSString *)text {
+    UILabel *label = [UILabel new];
+    label.text = text;
+    label.textColor = [UIColor colorWithWhite:0.72 alpha:1];
+    label.font = [UIFont systemFontOfSize:11 weight:UIFontWeightBold];
+    return label;
+}
+
+- (UIView *)sectionWithTitle:(NSString *)title symbol:(NSString *)symbol color:(UIColor *)color action:(SEL)action {
+    UIView *card = [self darkCard];
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:button];
+
+    UIView *iconBox = [UIView new];
+    iconBox.translatesAutoresizingMaskIntoConstraints = NO;
+    iconBox.backgroundColor = [color colorWithAlphaComponent:0.20];
+    iconBox.layer.cornerRadius = 10;
+
+    UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol]];
+    icon.translatesAutoresizingMaskIntoConstraints = NO;
+    icon.tintColor = color;
+    [iconBox addSubview:icon];
+
+    UILabel *name = [UILabel new];
+    name.translatesAutoresizingMaskIntoConstraints = NO;
+    name.text = title;
+    name.textColor = UIColor.whiteColor;
+    name.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+
+    UILabel *arrow = [UILabel new];
+    arrow.translatesAutoresizingMaskIntoConstraints = NO;
+    arrow.text = @">";
+    arrow.textColor = [UIColor colorWithWhite:0.55 alpha:1];
+    arrow.font = [UIFont systemFontOfSize:19 weight:UIFontWeightMedium];
+
+    [button addSubview:iconBox];
+    [button addSubview:name];
+    [button addSubview:arrow];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [button.topAnchor constraintEqualToAnchor:card.topAnchor],
+        [button.bottomAnchor constraintEqualToAnchor:card.bottomAnchor],
+        [button.leadingAnchor constraintEqualToAnchor:card.leadingAnchor],
+        [button.trailingAnchor constraintEqualToAnchor:card.trailingAnchor],
+        [button.heightAnchor constraintEqualToConstant:60],
+        [iconBox.leadingAnchor constraintEqualToAnchor:button.leadingAnchor constant:14],
+        [iconBox.centerYAnchor constraintEqualToAnchor:button.centerYAnchor],
+        [iconBox.widthAnchor constraintEqualToConstant:38],
+        [iconBox.heightAnchor constraintEqualToConstant:38],
+        [icon.centerXAnchor constraintEqualToAnchor:iconBox.centerXAnchor],
+        [icon.centerYAnchor constraintEqualToAnchor:iconBox.centerYAnchor],
+        [icon.widthAnchor constraintEqualToConstant:19],
+        [icon.heightAnchor constraintEqualToConstant:19],
+        [name.leadingAnchor constraintEqualToAnchor:iconBox.trailingAnchor constant:12],
+        [name.centerYAnchor constraintEqualToAnchor:button.centerYAnchor],
+        [arrow.trailingAnchor constraintEqualToAnchor:button.trailingAnchor constant:-15],
+        [arrow.centerYAnchor constraintEqualToAnchor:button.centerYAnchor]
+    ]];
+
+    if (action) [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    return card;
+}
+
+- (UIView *)darkCard {
+    UIView *view = [UIView new];
+    view.backgroundColor = [UIColor colorWithRed:0.10 green:0.09 blue:0.15 alpha:0.94];
+    view.layer.cornerRadius = 18;
+    view.layer.borderWidth = 1;
+    view.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.07].CGColor;
+    return view;
+}
+
+- (void)openVoiceController {
+    VCAVoiceController *controller = [[VCAVoiceController alloc] init];
+    controller.title = @"Chọn giọng nữ";
+    [self.navigationController pushViewController:controller animated:YES];
+}
+
+@end

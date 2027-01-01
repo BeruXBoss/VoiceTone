@@ -1,0 +1,9 @@
+Package: com.beruxboss.voicetone
+Name: Voice Tone
+Version: 1.0.0
+Architecture: iphoneos-arm64e
+Description: Custom voice tone preferences for iOS.
+Maintainer: BeruXBoss
+Author: BeruXBoss
+Section: Tweaks
+Depends: mobilesubstrate, preferenceloader
