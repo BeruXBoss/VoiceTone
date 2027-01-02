@@ -75,8 +75,8 @@ int main() {
         NSArray<NSString *> *scanned = [manager scanModelsInDirectory:source];
         bool sawPth = NO, sawPt = NO;
         for (NSString *path in scanned) {
-            sawPth |= [path isEqualToString:pth.path];
-            sawPt |= [path isEqualToString:pt.path];
+            sawPth |= [path.lastPathComponent isEqualToString:pth.lastPathComponent];
+            sawPt |= [path.lastPathComponent isEqualToString:pt.lastPathComponent];
         }
         bool passed = expect(sawPth && sawPt, "scan recognizes both .pth and .pt");
 

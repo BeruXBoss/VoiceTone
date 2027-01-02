@@ -7,6 +7,7 @@
 #include <cstdio>
 
 static int notifications = 0;
+static int settingsObserverToken;
 static void settingsChanged(CFNotificationCenterRef center, void *observer,
                             CFStringRef name, const void *object, CFDictionaryRef userInfo) {
     ++notifications;
@@ -40,7 +41,7 @@ int main() {
                          "missing voice setting defaults to nv4");
 
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
-                                        NULL, settingsChanged,
+                                        &settingsObserverToken, settingsChanged,
                                         CFSTR("com.beruxboss.voicetone.settingschanged"),
                                         NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
         for (NSString *key in @[@"nv1", @"nv2", @"nv3", @"nv4"]) {
@@ -66,7 +67,7 @@ int main() {
         passed &= expect(notifications >= 6,
                          "settings mutations post Darwin notification");
         CFNotificationCenterRemoveObserver(CFNotificationCenterGetDarwinNotifyCenter(),
-                                           NULL,
+                                           &settingsObserverToken,
                                            CFSTR("com.beruxboss.voicetone.settingschanged"),
                                            NULL);
         [defaults removePersistentDomainForName:@"com.beruxboss.voicetone"];
