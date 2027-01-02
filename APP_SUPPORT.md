@@ -26,3 +26,14 @@ The source does not claim support for:
 - games or game voice chat
 - anti-cheat protected or security-policed audio paths
 - any application not listed as verified above
+
+## CI verification status
+
+Linux host tests, Linux DEB extraction/metadata checks, macOS package
+validation, Mach-O architecture checks, and required native symbol checks are
+appropriate CI evidence. They do not establish Settings.app behavior, Live
+Voice conversion, or microphone output on an iPhone.
+
+Live Voice remains disabled by project configuration and by the preferences
+UI. No real-time RVC claim is valid without a compatible model and physical
+device testing.

@@ -19,3 +19,23 @@ Source licensing and application support boundaries are documented in:
 - `APP_SUPPORT.md`
 
 <!-- Direct-push permission test -->
+
+## Build and package verification
+
+The repository workflow builds the native engine and VoiceTone package from
+the current source, validates the package on Linux and macOS, and publishes
+the same raw DEB only after both validations and their SHA256 checks agree.
+
+The final package is:
+
+- Package: `com.beruxboss.voicetone`
+- Version: `1.0.0`
+- Architecture: `iphoneos-arm64e`
+- Release:
+  https://github.com/BeruXBoss/VoiceTone/releases/tag/v1.0.0
+
+The workflow reports native symbols in both arm64 and arm64e slices and
+preserves the existing TTS voices `nv1`, `nv2`, `nv3`, and `nv4`. Live Voice
+remains disabled in the preferences UI. Physical iPhone acceptance,
+microphone conversion, model inference, and Voice Memos runtime behavior are
+not claimed until tested on device.

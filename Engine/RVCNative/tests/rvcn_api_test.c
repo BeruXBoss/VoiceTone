@@ -40,6 +40,8 @@ int main(int argc, char **argv) {
         fclose(rewrite);
         passed &= expect(rvcn_probe_model(temp_path, &probe) != RVCN_OK,
                          "garbage model probe returns an error");
+        passed &= expect(rvcn_probe_index(temp_path, &indexProbe) != RVCN_OK,
+                         "garbage index probe returns an error");
         remove(temp_path);
     }
 
@@ -68,6 +70,8 @@ int main(int argc, char **argv) {
                      "index update on null stream fails cleanly");
     passed &= expect(rvcn_stream_set_pitch_shift(NULL, 0.f) == RVCN_ERR_ARG,
                      "pitch update on null stream fails cleanly");
+    passed &= expect(rvcn_stream_set_index(NULL, 2.f, 0.5f) == RVCN_ERR_ARG,
+                     "out-of-range index update fails cleanly");
     passed &= expect(rvcn_stream_process(NULL, NULL, 0, NULL, 0, NULL) == RVCN_ERR_ARG,
                      "process on null stream fails cleanly");
     passed &= expect(rvcn_probe_model(NULL, &probe) == RVCN_ERR_ARG,

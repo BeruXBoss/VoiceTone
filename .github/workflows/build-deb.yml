@@ -380,7 +380,7 @@ jobs:
 
     steps:
       - name: Download packaged artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac4f0fadc2f0e0f7e1c1af57b94a # v4.3.0
         with:
           name: VoiceTone-DEB
           path: final-deb
@@ -477,7 +477,7 @@ jobs:
 
     steps:
       - name: Download packaged artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac4f0fadc2f0e0f7e1c1af57b94a # v4.3.0
         with:
           name: VoiceTone-DEB
           path: final-deb
@@ -593,19 +593,19 @@ jobs:
 
     steps:
       - name: Download the exact DEB artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac4f0fadc2f0e0f7e1c1af57b94a # v4.3.0
         with:
           name: VoiceTone-DEB
           path: final-deb
 
       - name: Download Linux validation
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac4f0fadc2f0e0f7e1c1af57b94a # v4.3.0
         with:
           name: Linux-DEB-validation
           path: linux-validation
 
       - name: Download macOS validation
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac4f0fadc2f0e0f7e1c1af57b94a # v4.3.0
         with:
           name: macOS-DEB-validation
           path: macos-validation
@@ -623,13 +623,14 @@ jobs:
           DEB_NAME="$(basename "$DEB")"
           DEB_SIZE="$(stat -c '%s' "$DEB")"
           DEB_SHA="$(sha256sum "$DEB" | awk '{print $1}')"
+          VALIDATION_TIMESTAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
           python3 - "$DEB_NAME" "$DEB_SIZE" "$DEB_SHA" \
             linux-validation/linux-deb-validation.json \
             macos-validation/macos-deb-validation.json \
-            "$GITHUB_SHA" "$GITHUB_RUN_ID" <<'PY'
+            "$GITHUB_SHA" "$GITHUB_RUN_ID" "$VALIDATION_TIMESTAMP" <<'PY'
           import json, sys
-          name, size, sha, linux_path, macos_path, commit, run_id = sys.argv[1:]
+          name, size, sha, linux_path, macos_path, commit, run_id, timestamp = sys.argv[1:]
           with open(linux_path, encoding="utf-8") as f:
               linux = json.load(f)
           with open(macos_path, encoding="utf-8") as f:
@@ -653,7 +654,7 @@ jobs:
               "macos_validation": "passed",
               "linux_result": linux,
               "macos_result": macos,
-              "validation_timestamp": "${{ github.run_attempt }}",
+              "validation_timestamp": timestamp,
           }
           with open("voice-tone-validation-manifest.json", "w", encoding="utf-8") as f:
               json.dump(manifest, f, indent=2)
