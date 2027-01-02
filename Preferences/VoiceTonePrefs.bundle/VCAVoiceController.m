@@ -1,6 +1,7 @@
 #import "VCAVoiceController.h"
 #import "VCASettings.h"
 #import "VoiceTone/ModelManager/VCAModelManager.h"
+#import "VoiceTone/ModelManager/VCAModelMetadata.h"
 #import "VoiceTone/ModelManager/VCAPathHelper.h"
 #import <AVFoundation/AVFoundation.h>
 #import <QuartzCore/QuartzCore.h>
@@ -307,7 +308,7 @@ static NSString * const VCAToneCellID = @"VCAToneCard";
         UIAlertAction *action =
             [UIAlertAction actionWithTitle:title
                                      style:UIAlertActionStyleDefault
-                                   handler:^(UIAlertAction * _Nonnull) {
+                                   handler:^(UIAlertAction * _Nonnull action) {
                 if (metadata) {
                     [VCASettings setSelectedRVCModelPath:path];
                     [VCASettings setRVCEngineState:@"Engine Not Initialized"];
@@ -322,7 +323,7 @@ static NSString * const VCAToneCellID = @"VCAToneCard";
     if (selected.length > 0) {
         [alert addAction:[UIAlertAction actionWithTitle:@"Bỏ chọn mô hình"
                                                   style:UIAlertActionStyleDestructive
-                                                handler:^(UIAlertAction * _Nonnull) {
+                                                handler:^(UIAlertAction * _Nonnull action) {
             [VCASettings setSelectedRVCModelPath:nil];
             [VCASettings setLiveEnabled:NO];
             [VCASettings setRVCEngineState:@"Model Missing"];
@@ -330,16 +331,11 @@ static NSString * const VCAToneCellID = @"VCAToneCard";
     }
     [alert addAction:[UIAlertAction actionWithTitle:@"Nhập file .pth"
                                               style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction * _Nonnull) {
-        UIDocumentPickerViewController *picker;
-        if (@available(iOS 14.0, *)) {
-            picker = [[UIDocumentPickerViewController alloc]
-                      initForOpeningContentTypes:@[[UTType importedFromData:@"public.data"]]
-                      asCopy:YES];
-        } else {
-            picker = [[UIDocumentPickerViewController alloc]
-                      initWithDocumentTypes:@[@"public.data"] inMode:UIDocumentPickerModeImport];
-        }
+                                            handler:^(UIAlertAction * _Nonnull action) {
+        UIDocumentPickerViewController *picker =
+            [[UIDocumentPickerViewController alloc]
+             initForOpeningContentTypes:@[UTType.data]
+             asCopy:YES];
         picker.delegate = self;
         [self presentViewController:picker animated:YES completion:nil];
     }]];
