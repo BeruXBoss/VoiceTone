@@ -12,6 +12,11 @@ on:
         required: false
         default: "v1.0.0"
         type: string
+      publish_release:
+        description: "Upload the validated package to a GitHub Release"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -55,6 +60,11 @@ jobs:
 
           test -s Engine/RVCNative/CMakeLists.txt
           test -s Engine/RVCNative/tests/rvcn_api_test.c
+          test -s Engine/RVCNative/tests/ring_buffer_test.cpp
+          test -s Engine/RVCNative/tests/model_import_test.mm
+          test -s Engine/RVCNative/tests/model_dependency_selection_test.m
+          test -s Engine/RVCNative/tests/worker_lifecycle_test.mm
+          test -s Engine/RVCNative/tests/settings_regression_test.mm
           test -s Makefile
           grep -Fq '@"nv1": @{@"name": @"Tự nhiên", @"pitch": @1.10, @"rate": @0.50}' Tweak/VoiceSettings.h
           grep -Fq '@"nv2": @{@"name": @"Ngọt ngào", @"pitch": @1.20, @"rate": @0.475}' Tweak/VoiceSettings.h
@@ -65,6 +75,9 @@ jobs:
           awk '/\+ \(BOOL\)isLiveEnabled \{/{show=1} show{print} /\}/{if(show){exit}}' Preferences/VoiceTonePrefs.bundle/VCASettings.m |
             grep -Fq 'return NO;'
           grep -Fq 'self.liveSwitch.enabled = NO;' Preferences/VoiceTonePrefs.bundle/VCAHomeController.m
+          grep -Fq 'BOOL live = NO;' Live/VCAAudioInputAdapter.xm
+          grep -Fq 'config.index_path = indexPath.fileSystemRepresentation;' Live/VCARVCAdapter.mm
+          grep -Fq "inputs.publish_release" .github/workflows/build-deb.yml
 
       - name: Run RVC Native host tests
         shell: bash
@@ -73,7 +86,8 @@ jobs:
           cmake --version
           cmake -S Engine/RVCNative -B build/rvcn-host \
             -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/rvcn-host --config Release --target rvcn_api_test --parallel 2
+          cmake --build build/rvcn-host --config Release \
+            --target rvcn_api_test voicetone_ring_buffer_test --parallel 2
           ctest --test-dir build/rvcn-host --output-on-failure
 
   build:
@@ -87,6 +101,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GITHUB_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+      PUBLISH_RELEASE: ${{ inputs.publish_release || false }}
       THEOS_COMMIT: 65a40f80ce956e1e17f515341ef734891ebe56b9
       THEOS_SDK_COMMIT: d9004f49af1355678ab87e4820a2761901a5a617
       EXPECTED_LDID_VERSION: 2.1.5_2
@@ -206,6 +221,16 @@ jobs:
             cmake --build "build/rvcn-$arch" --config Release --target rvcn --verbose
             test -s "build/rvcn-$arch/lib/librvcn.a"
           done
+
+      - name: Run macOS VoiceTone host tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S Engine/RVCNative -B build/voicetone-macos-tests \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DRVCN_BUILD_TESTS=ON
+          cmake --build build/voicetone-macos-tests --parallel 2
+          ctest --test-dir build/voicetone-macos-tests --output-on-failure
 
           xcrun lipo -create \
             build/rvcn-arm64/lib/librvcn.a \
@@ -367,8 +392,15 @@ jobs:
               echo "- Size: $(stat -f%z "release/$DEB_NAME") bytes"
               echo "- SHA256: $(shasum -a 256 "release/$DEB_NAME" | awk '{print $1}')"
               case "$GITHUB_REF" in
-                refs/heads/main|refs/tags/*)
+                refs/tags/*)
                   echo "- Release URL: https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/$DEB_NAME"
+                  ;;
+                refs/heads/main)
+                  if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$PUBLISH_RELEASE" == "true" ]]; then
+                    echo "- Release URL: https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/$DEB_NAME"
+                  else
+                    echo "- Release upload: skipped (not explicitly requested)"
+                  fi
                   ;;
                 *)
                   echo "- Release upload: skipped for non-main branch"
@@ -590,7 +622,7 @@ jobs:
       - build
       - linux-deb-validation
       - macos-deb-validation
-    if: github.event_name == 'push' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_release)
     timeout-minutes: 20
     permissions:
       contents: write
@@ -691,8 +723,7 @@ jobs:
             macos-validation/macos-deb-validation.json \
             voice-tone-validation-manifest.txt \
             voice-tone-validation-manifest.json \
-            --repo "$GITHUB_REPOSITORY" \
-            --clobber
+            --repo "$GITHUB_REPOSITORY"
 
           ASSET_RECORD="$(gh release view "$RELEASE_TAG" \
             --repo "$GITHUB_REPOSITORY" \

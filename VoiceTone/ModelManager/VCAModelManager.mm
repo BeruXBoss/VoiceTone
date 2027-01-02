@@ -1,6 +1,7 @@
 #import "VCAModelManager.h"
 #import "VCAModelMetadata.h"
 #import "VCAPathHelper.h"
+#import "VCAModelDependencySelection.h"
 #import "Live/VCAVoiceProcessor.h"
 #include "rvcn/rvcn.h"
 #include <cstring>
@@ -34,35 +35,25 @@
 }
 
 - (nullable NSString *)findIndexForModelAtPath:(NSString *)modelPath {
-    NSString *directory = modelPath.stringByDeletingLastPathComponent;
-    NSString *stem = modelPath.lastPathComponent.stringByDeletingPathExtension.lowercaseString;
-    NSArray<NSString *> *preferredNames = @[
-        [stem stringByAppendingString:@".index"],
-        [@"added_" stringByAppendingFormat:@"%@.index", stem],
-        [@"index_" stringByAppendingFormat:@"%@.index", stem]
-    ];
-    NSArray<NSURL *> *urls = [self dependencyURLsForDirectory:directory];
+    return [self findIndexForModelAtPath:modelPath error:nil];
+}
+
+- (nullable NSString *)findIndexForModelAtPath:(NSString *)modelPath
+                                         error:(NSError * _Nullable * _Nullable)error {
+    NSArray<NSURL *> *urls = [self dependencyURLsForDirectory:modelPath.stringByDeletingLastPathComponent];
     if (!urls) return nil;
 
-    NSMutableArray<NSURL *> *indexes = [NSMutableArray array];
+    NSMutableArray<NSURL *> *validIndexes = [NSMutableArray array];
     for (NSURL *url in urls) {
         NSString *name = url.lastPathComponent.lowercaseString;
         if (![name hasSuffix:@".index"]) continue;
-        if ([preferredNames containsObject:name]) {
-            rvcn_index_info indexProbe;
-            memset(&indexProbe, 0, sizeof indexProbe);
-            if (rvcn_probe_index(url.path.fileSystemRepresentation, &indexProbe) == RVCN_OK) {
-                return url.path;
-            }
-        }
         rvcn_index_info indexProbe;
         memset(&indexProbe, 0, sizeof indexProbe);
         if (rvcn_probe_index(url.path.fileSystemRepresentation, &indexProbe) == RVCN_OK) {
-            [indexes addObject:url];
+            [validIndexes addObject:url];
         }
     }
-    if (indexes.count == 1) return indexes.firstObject.path;
-    return nil;
+    return VCASelectIndexPath(modelPath, validIndexes, error);
 }
 
 - (nullable NSString *)findHubertForModelAtPath:(NSString *)modelPath
@@ -88,29 +79,10 @@
         case RVCN_EMBEDDER_SPIN_V2: needles = @[@"spin-v2", @"spin_v2", @"spin"]; break;
         default: needles = @[@"hubert", @"contentvec"]; break;
     }
-    NSMutableArray<NSURL *> *matches = [NSMutableArray array];
-    for (NSURL *url in urls ?: @[]) {
-        NSString *name = url.lastPathComponent.lowercaseString;
-        for (NSString *needle in needles) {
-            if ([name containsString:needle]) {
-                [matches addObject:url];
-                break;
-            }
-        }
-    }
-    if (matches.count == 1) return matches.firstObject.path;
-    if (matches.count > 1) {
-        if (error) *error = [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
-                                                code:-11
-                                            userInfo:@{NSLocalizedDescriptionKey:
-                                                           @"Multiple compatible HuBERT/ContentVec dependencies were found."}];
-    } else if (error) {
-        *error = [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
-                                    code:-12
-                                userInfo:@{NSLocalizedDescriptionKey:
-                                               @"A matching HuBERT/ContentVec dependency is missing."}];
-    }
-    return nil;
+    return VCASelectUniqueModelDependency(
+        VCAMatchingModelDependencies(urls ?: @[], needles), error, -12, -11,
+        @"A matching HuBERT/ContentVec dependency is missing.",
+        @"Multiple compatible HuBERT/ContentVec dependencies were found.");
 }
 
 - (nullable NSString *)findF0DependencyForModelAtPath:(NSString *)modelPath
@@ -128,30 +100,14 @@
         return nil;
     }
     NSArray<NSURL *> *urls = [self dependencyURLsForDirectory:modelPath.stringByDeletingLastPathComponent];
-    NSMutableArray<NSString *> *rmvpePaths = [NSMutableArray array];
-    NSMutableArray<NSString *> *astraf0Paths = [NSMutableArray array];
+    NSMutableArray<NSURL *> *rmvpe = [NSMutableArray array];
+    NSMutableArray<NSURL *> *astraf0 = [NSMutableArray array];
     for (NSURL *url in urls ?: @[]) {
         NSString *name = url.lastPathComponent.lowercaseString;
-        if ([name containsString:@"rmvpe"]) [rmvpePaths addObject:url.path];
-        if ([name containsString:@"astraf0"]) [astraf0Paths addObject:url.path];
+        if ([name containsString:@"rmvpe"]) [rmvpe addObject:url];
+        if ([name containsString:@"astraf0"]) [astraf0 addObject:url];
     }
-    if (rmvpePaths.count + astraf0Paths.count > 1) {
-        if (error) {
-            *error = [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
-                                         code:-15
-                                     userInfo:@{NSLocalizedDescriptionKey:
-                                                    @"Multiple RMVPE/AstraF0 dependencies were found; the model is ambiguous."}];
-        }
-        return nil;
-    }
-    NSString *dependency = rmvpePaths.firstObject ?: astraf0Paths.firstObject;
-    if (!dependency && error) {
-        *error = [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
-                                    code:-14
-                                userInfo:@{NSLocalizedDescriptionKey:
-                                               @"This F0 model requires RMVPE or AstraF0."}];
-    }
-    return dependency;
+    return VCASelectF0Dependency(rmvpe, astraf0, error);
 }
 
 + (instancetype)sharedManager {
@@ -317,7 +273,14 @@
         return NO;
     }
 
-    NSString *indexPath = [self findIndexForModelAtPath:temporaryModel.path];
+    NSError *indexError = nil;
+    NSString *indexPath = [self findIndexForModelAtPath:temporaryModel.path error:&indexError];
+    if (indexError) {
+        [fileManager removeItemAtURL:temporaryDirectory error:nil];
+        if (scoped) [sourceURL stopAccessingSecurityScopedResource];
+        if (error) *error = indexError;
+        return NO;
+    }
     if (indexPath) {
         rvcn_index_info indexProbe;
         memset(&indexProbe, 0, sizeof indexProbe);
@@ -422,7 +385,14 @@
     NSMutableArray *dependencies = [NSMutableArray array];
     NSString *hubert = [self findHubertForModelAtPath:modelPath error:nil];
     NSString *f0 = [self findF0DependencyForModelAtPath:modelPath error:nil];
-    NSString *index = [self findIndexForModelAtPath:modelPath];
+    NSError *indexError = nil;
+    NSString *index = [self findIndexForModelAtPath:modelPath error:&indexError];
+    if (indexError) {
+        self.state = VCAModelStateModelInvalid;
+        if (error) *error = indexError;
+        self.lastError = indexError;
+        return nil;
+    }
     if (hubert) [dependencies addObject:hubert];
     if (f0) [dependencies addObject:f0];
     if (index) [dependencies addObject:index];

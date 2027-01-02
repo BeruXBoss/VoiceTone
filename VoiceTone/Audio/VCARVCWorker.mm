@@ -97,18 +97,15 @@
     int32_t chunkInput = info.chunk_in_samples > 0 ? info.chunk_in_samples : 3840;
     int32_t chunkOutput = info.chunk_out_samples > 0 ? info.chunk_out_samples : 3840;
 
-    __weak VCAVoiceProcessor *weakProcessor = _processor;
-    __weak VCARVCWorker *weakSelf = self;
-    _thread = new std::thread([self, weakProcessor, weakSelf, chunkInput, chunkOutput]() {
+    VCARVCWorker * __unsafe_unretained worker = self;
+    VCAVoiceProcessor * __unsafe_unretained processor = _processor;
+    _thread = new std::thread([worker, processor, chunkInput, chunkOutput]() {
         @autoreleasepool {
-            VCARVCWorker *worker = weakSelf;
-            VCAVoiceProcessor *processor = weakProcessor;
-            if (!worker || !processor) return;
             std::vector<float> input(static_cast<size_t>(chunkInput), 0.f);
             std::vector<float> output(static_cast<size_t>(chunkOutput + 4096), 0.f);
             worker.state = VCARVCWorkerStateReady;
-            while (_running->load(std::memory_order_acquire)) {
-                if (_resetRequested->exchange(false, std::memory_order_acq_rel)) {
+            while (worker->_running->load(std::memory_order_acquire)) {
+                if (worker->_resetRequested->exchange(false, std::memory_order_acq_rel)) {
                     NSError *resetError = nil;
                     if (![processor resetStreamError:&resetError]) {
                         worker.lastError = resetError;
@@ -117,22 +114,22 @@
                     }
                 }
 
-                size_t available = [_inputBuffer usableCount];
+                size_t available = [worker->_inputBuffer usableCount];
                 if (available < static_cast<size_t>(chunkInput)) {
-                    std::unique_lock<std::mutex> lock(*_mutex);
-                    _condition->wait_for(lock, std::chrono::milliseconds(5));
+                    std::unique_lock<std::mutex> lock(*worker->_mutex);
+                    worker->_condition->wait_for(lock, std::chrono::milliseconds(5));
                     continue;
                 }
 
-                size_t popped = [_inputBuffer pop:input.data() count:static_cast<size_t>(chunkInput)];
+                size_t popped = [worker->_inputBuffer pop:input.data() count:static_cast<size_t>(chunkInput)];
                 if (popped != static_cast<size_t>(chunkInput)) continue;
 
-                if (_parametersChanged->exchange(false, std::memory_order_acq_rel)) {
+                if (worker->_parametersChanged->exchange(false, std::memory_order_acq_rel)) {
                     NSError *parameterError = nil;
-                    if (![processor setPitchShiftSemitones:_pitch->load(std::memory_order_relaxed)
+                    if (![processor setPitchShiftSemitones:worker->_pitch->load(std::memory_order_relaxed)
                                                      error:&parameterError] ||
-                        ![processor setIndexRatio:_indexRate->load(std::memory_order_relaxed)
-                                         protect:_protect->load(std::memory_order_relaxed)
+                        ![processor setIndexRatio:worker->_indexRate->load(std::memory_order_relaxed)
+                                         protect:worker->_protect->load(std::memory_order_relaxed)
                                             error:&parameterError]) {
                         worker.lastError = parameterError;
                         worker.state = VCARVCWorkerStateError;
@@ -154,8 +151,8 @@
                     worker.state = VCARVCWorkerStateError;
                     break;
                 }
-                if (written > 0) [_outputBuffer push:output.data() count:static_cast<size_t>(written)];
-                _chunksProcessed->fetch_add(1, std::memory_order_relaxed);
+                if (written > 0) [worker->_outputBuffer push:output.data() count:static_cast<size_t>(written)];
+                worker->_chunksProcessed->fetch_add(1, std::memory_order_relaxed);
                 worker.state = VCARVCWorkerStateReady;
             }
         }

@@ -36,6 +36,59 @@ option(RVCN_BUILD_TESTS "Build native API host tests" ON)
 if(RVCN_BUILD_TESTS AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
   add_executable(rvcn_api_test tests/rvcn_api_test.c)
   target_link_libraries(rvcn_api_test PRIVATE rvcn)
+  add_executable(voicetone_ring_buffer_test tests/ring_buffer_test.cpp)
+  target_include_directories(voicetone_ring_buffer_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../..")
   enable_testing()
   add_test(NAME rvcn_api_test COMMAND rvcn_api_test)
+  add_test(NAME voicetone_ring_buffer_test COMMAND voicetone_ring_buffer_test)
+
+  if(APPLE)
+    enable_language(OBJC OBJCXX)
+    set(VOICETONE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
+
+    add_executable(voicetone_worker_lifecycle_test
+      tests/worker_lifecycle_test.mm
+      "${VOICETONE_ROOT}/VoiceTone/Audio/VCARingBuffer.mm"
+      "${VOICETONE_ROOT}/VoiceTone/Audio/VCARVCWorker.mm"
+    )
+    target_include_directories(voicetone_worker_lifecycle_test PRIVATE
+      "${VOICETONE_ROOT}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    )
+    target_compile_options(voicetone_worker_lifecycle_test PRIVATE -fobjc-arc)
+    target_link_libraries(voicetone_worker_lifecycle_test PRIVATE "-framework Foundation")
+    add_test(NAME voicetone_worker_lifecycle_test COMMAND voicetone_worker_lifecycle_test)
+
+    add_executable(voicetone_model_dependency_selection_test
+      tests/model_dependency_selection_test.m
+    )
+    target_include_directories(voicetone_model_dependency_selection_test PRIVATE "${VOICETONE_ROOT}")
+    target_compile_options(voicetone_model_dependency_selection_test PRIVATE -fobjc-arc)
+    target_link_libraries(voicetone_model_dependency_selection_test PRIVATE "-framework Foundation")
+    add_test(NAME voicetone_model_dependency_selection_test COMMAND voicetone_model_dependency_selection_test)
+
+    add_executable(voicetone_settings_regression_test
+      tests/settings_regression_test.mm
+      "${VOICETONE_ROOT}/Preferences/VoiceTonePrefs.bundle/VCASettings.m"
+    )
+    target_include_directories(voicetone_settings_regression_test PRIVATE "${VOICETONE_ROOT}")
+    target_compile_options(voicetone_settings_regression_test PRIVATE -fobjc-arc)
+    target_link_libraries(voicetone_settings_regression_test PRIVATE "-framework Foundation")
+    add_test(NAME voicetone_settings_regression_test COMMAND voicetone_settings_regression_test)
+
+    add_executable(voicetone_model_import_test
+      tests/model_import_test.mm
+      "${VOICETONE_ROOT}/VoiceTone/ModelManager/VCAModelManager.mm"
+      "${VOICETONE_ROOT}/VoiceTone/ModelManager/VCAModelMetadata.mm"
+      "${VOICETONE_ROOT}/VoiceTone/ModelManager/VCAPathHelper.mm"
+      "${VOICETONE_ROOT}/Live/VCARVCAdapter.mm"
+    )
+    target_include_directories(voicetone_model_import_test PRIVATE
+      "${VOICETONE_ROOT}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    )
+    target_compile_options(voicetone_model_import_test PRIVATE -fobjc-arc)
+    target_link_libraries(voicetone_model_import_test PRIVATE rvcn "-framework Foundation")
+    add_test(NAME voicetone_model_import_test COMMAND voicetone_model_import_test)
+  endif()
 endif()
