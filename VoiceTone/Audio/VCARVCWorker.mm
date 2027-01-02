@@ -3,6 +3,7 @@
 #import "Live/VCAVoiceProcessor.h"
 #include "rvcn/rvcn.h"
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -81,7 +82,11 @@
 }
 
 - (BOOL)start {
-    if (_running->load(std::memory_order_acquire)) return YES;
+    if (_running->load(std::memory_order_acquire)) {
+        return self.state == VCARVCWorkerStateReady ||
+               self.state == VCARVCWorkerStateProcessing;
+    }
+    self.lastError = nil;
     _running->store(true, std::memory_order_release);
     self.state = VCARVCWorkerStateLoading;
 
@@ -91,7 +96,7 @@
     if (![_processor getStreamInfo:&info error:&infoError]) {
         self.lastError = infoError;
         self.state = VCARVCWorkerStateError;
-        _running->store(false);
+        _running->store(false, std::memory_order_release);
         return NO;
     }
     int32_t chunkInput = info.chunk_in_samples > 0 ? info.chunk_in_samples : 3840;
@@ -101,15 +106,18 @@
     VCAVoiceProcessor * __unsafe_unretained processor = _processor;
     _thread = new std::thread([worker, processor, chunkInput, chunkOutput]() {
         @autoreleasepool {
+          try {
             std::vector<float> input(static_cast<size_t>(chunkInput), 0.f);
             std::vector<float> output(static_cast<size_t>(chunkOutput + 4096), 0.f);
             worker.state = VCARVCWorkerStateReady;
+            worker->_condition->notify_all();
             while (worker->_running->load(std::memory_order_acquire)) {
                 if (worker->_resetRequested->exchange(false, std::memory_order_acq_rel)) {
                     NSError *resetError = nil;
                     if (![processor resetStreamError:&resetError]) {
                         worker.lastError = resetError;
                         worker.state = VCARVCWorkerStateError;
+                        worker->_condition->notify_all();
                         break;
                     }
                 }
@@ -149,14 +157,66 @@
                 if (!ok) {
                     worker.lastError = processError;
                     worker.state = VCARVCWorkerStateError;
+                    worker->_condition->notify_all();
                     break;
                 }
                 if (written > 0) [worker->_outputBuffer push:output.data() count:static_cast<size_t>(written)];
                 worker->_chunksProcessed->fetch_add(1, std::memory_order_relaxed);
                 worker.state = VCARVCWorkerStateReady;
             }
+          } catch (const std::exception &exception) {
+            NSString *message = [NSString stringWithUTF8String:exception.what()];
+            worker.lastError = [NSError errorWithDomain:@"com.beruxboss.voicetone.audio"
+                                                    code:-6
+                                                userInfo:@{NSLocalizedDescriptionKey:
+                                                               message ?: @"RVC worker allocation failed."}];
+            worker.state = VCARVCWorkerStateError;
+            worker->_condition->notify_all();
+          } catch (...) {
+            worker.lastError = [NSError errorWithDomain:@"com.beruxboss.voicetone.audio"
+                                                    code:-7
+                                                userInfo:@{NSLocalizedDescriptionKey:
+                                                               @"RVC worker failed with an unknown exception."}];
+            worker.state = VCARVCWorkerStateError;
+            worker->_condition->notify_all();
+          }
         }
     });
+
+    {
+        std::unique_lock<std::mutex> lock(*_mutex);
+        const bool signaled = _condition->wait_for(
+            lock, std::chrono::seconds(5), [this]() {
+                const VCARVCWorkerState current = self.state;
+                return current == VCARVCWorkerStateReady ||
+                       current == VCARVCWorkerStateProcessing ||
+                       current == VCARVCWorkerStateError;
+            });
+        if (!signaled || self.state == VCARVCWorkerStateError) {
+            NSError *startupError = self.lastError;
+            if (!signaled) {
+                startupError = [NSError errorWithDomain:@"com.beruxboss.voicetone.audio"
+                                                    code:-8
+                                                userInfo:@{NSLocalizedDescriptionKey:
+                                                               @"Timed out waiting for the RVC worker thread to become ready."}];
+                self.lastError = startupError;
+                self.state = VCARVCWorkerStateError;
+            }
+            _running->store(false, std::memory_order_release);
+            _condition->notify_all();
+            if (_thread && _thread->joinable()) _thread->join();
+            delete _thread;
+            _thread = nullptr;
+            if (!startupError) {
+                startupError = [NSError errorWithDomain:@"com.beruxboss.voicetone.audio"
+                                                    code:-9
+                                                userInfo:@{NSLocalizedDescriptionKey:
+                                                               @"RVC worker failed during startup."}];
+                self.lastError = startupError;
+            }
+            return NO;
+        }
+    }
     return YES;
 }
 
