@@ -804,6 +804,7 @@ jobs:
             macos-validation/macos-deb-validation.json \
             cross-platform-validation/voice-tone-validation-manifest.txt \
             cross-platform-validation/voice-tone-validation-manifest.json \
+            --clobber \
             --repo "$GITHUB_REPOSITORY"
 
           ASSET_RECORD="$(gh release view "$RELEASE_TAG" \
