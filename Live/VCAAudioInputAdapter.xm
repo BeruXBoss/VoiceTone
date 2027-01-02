@@ -9,6 +9,7 @@
 #import "VoiceTone/Audio/VCARingBuffer.h"
 #import "VoiceTone/ModelManager/VCAModelManager.h"
 #import "Tweak/VoiceSettings.h"
+#include "rvcn/rvcn.h"
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -53,22 +54,6 @@ static void VCASetSharedLiveState(NSString *state) {
     [defaults setObject:state forKey:@"rvcEngineState"];
 }
 
-static NSString *VCAFindDependency(NSString *modelPath, NSArray<NSString *> *needles) {
-    NSString *directory = modelPath.stringByDeletingLastPathComponent;
-    NSDirectoryEnumerator *enumerator =
-        [NSFileManager.defaultManager enumeratorAtURL:[NSURL fileURLWithPath:directory]
-                          includingPropertiesForKeys:nil
-                                             options:NSDirectoryEnumerationSkipsHiddenFiles
-                                        errorHandler:nil];
-    for (NSURL *file in enumerator) {
-        NSString *name = file.lastPathComponent.lowercaseString;
-        for (NSString *needle in needles) {
-            if ([name containsString:needle.lowercaseString]) return file.path;
-        }
-    }
-    return nil;
-}
-
 static void VCAReloadAndApplyLiveSettings(void) {
     @autoreleasepool {
         NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:VoiceTonePreferencesDomain];
@@ -96,8 +81,10 @@ static void VCAReloadAndApplyLiveSettings(void) {
             return;
         }
 
-        NSString *hubertPath = VCAFindDependency(modelPath,
-            @[@"hubert", @"contentvec"]);
+        NSError *dependencyError = nil;
+        NSString *hubertPath =
+            [[VCAModelManager sharedManager] findHubertForModelAtPath:modelPath
+                                                                error:&dependencyError];
         if (!hubertPath) {
             gModelValid.store(false, std::memory_order_release);
             gEngineReady.store(false, std::memory_order_release);
@@ -105,8 +92,19 @@ static void VCAReloadAndApplyLiveSettings(void) {
             VCASetSharedLiveState(@"Model Invalid");
             return;
         }
-        NSString *rmvpePath = VCAFindDependency(modelPath,
-            @[@"rmvpe", @"astraf0"]);
+        NSString *rmvpePath =
+            [[VCAModelManager sharedManager] findF0DependencyForModelAtPath:modelPath
+                                                                      error:&dependencyError];
+        rvcn_model_info probe;
+        memset(&probe, 0, sizeof probe);
+        if (rvcn_probe_model(modelPath.fileSystemRepresentation, &probe) == RVCN_OK &&
+            probe.has_f0 && rmvpePath.length == 0) {
+            gModelValid.store(false, std::memory_order_release);
+            gEngineReady.store(false, std::memory_order_release);
+            [gPipeline stop];
+            VCASetSharedLiveState(@"Model Invalid");
+            return;
+        }
 
         gModelValid.store(true, std::memory_order_release);
         NSString *f0Method = [defaults stringForKey:@"rvcF0Method"];

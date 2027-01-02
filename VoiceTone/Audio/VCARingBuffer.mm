@@ -114,4 +114,11 @@
     _overrun->store(0, std::memory_order_relaxed);
 }
 
+- (void)reset {
+    if (!_head || !_tail) return;
+    _head->store(0, std::memory_order_release);
+    _tail->store(0, std::memory_order_release);
+    [self resetCounters];
+}
+
 @end

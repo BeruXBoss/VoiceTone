@@ -14,6 +14,137 @@
 
 @implementation VCAModelManager
 
+- (nullable NSArray<NSURL *> *)dependencyURLsForDirectory:(NSString *)directory {
+    NSURL *root = [NSURL fileURLWithPath:directory];
+    NSDirectoryEnumerator *enumerator =
+        [NSFileManager.defaultManager enumeratorAtURL:root
+                          includingPropertiesForKeys:@[NSURLIsRegularFileKey]
+                                             options:NSDirectoryEnumerationSkipsHiddenFiles
+                                        errorHandler:nil];
+    if (!enumerator) return nil;
+    NSMutableArray<NSURL *> *urls = [NSMutableArray array];
+    for (NSURL *url in enumerator) {
+        NSNumber *regular = nil;
+        if ([url getResourceValue:&regular forKey:NSURLIsRegularFileKey error:nil] &&
+            regular.boolValue) {
+            [urls addObject:url];
+        }
+    }
+    return urls;
+}
+
+- (nullable NSString *)findIndexForModelAtPath:(NSString *)modelPath {
+    NSString *directory = modelPath.stringByDeletingLastPathComponent;
+    NSString *stem = modelPath.lastPathComponent.stringByDeletingPathExtension.lowercaseString;
+    NSArray<NSString *> *preferredNames = @[
+        [stem stringByAppendingString:@".index"],
+        [@"added_" stringByAppendingFormat:@"%@.index", stem],
+        [@"index_" stringByAppendingFormat:@"%@.index", stem]
+    ];
+    NSArray<NSURL *> *urls = [self dependencyURLsForDirectory:directory];
+    if (!urls) return nil;
+
+    NSMutableArray<NSURL *> *indexes = [NSMutableArray array];
+    for (NSURL *url in urls) {
+        NSString *name = url.lastPathComponent.lowercaseString;
+        if (![name hasSuffix:@".index"]) continue;
+        if ([preferredNames containsObject:name]) {
+            rvcn_index_info indexProbe;
+            memset(&indexProbe, 0, sizeof indexProbe);
+            if (rvcn_probe_index(url.path.fileSystemRepresentation, &indexProbe) == RVCN_OK) {
+                return url.path;
+            }
+        }
+        rvcn_index_info indexProbe;
+        memset(&indexProbe, 0, sizeof indexProbe);
+        if (rvcn_probe_index(url.path.fileSystemRepresentation, &indexProbe) == RVCN_OK) {
+            [indexes addObject:url];
+        }
+    }
+    if (indexes.count == 1) return indexes.firstObject.path;
+    return nil;
+}
+
+- (nullable NSString *)findHubertForModelAtPath:(NSString *)modelPath
+                                          error:(NSError * _Nullable * _Nullable)error {
+    rvcn_model_info probe;
+    memset(&probe, 0, sizeof probe);
+    if (rvcn_probe_model(modelPath.fileSystemRepresentation, &probe) != RVCN_OK) {
+        if (error) *error = [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
+                                                code:-10
+                                            userInfo:@{NSLocalizedDescriptionKey:
+                                                           @"RVC model probe failed."}];
+        return nil;
+    }
+    NSString *directory = modelPath.stringByDeletingLastPathComponent;
+    NSArray<NSURL *> *urls = [self dependencyURLsForDirectory:directory];
+    NSArray<NSString *> *needles = nil;
+    switch (probe.embedder) {
+        case RVCN_EMBEDDER_CONTENTVEC: needles = @[@"contentvec"]; break;
+        case RVCN_EMBEDDER_CHINESE_HUBERT_BASE: needles = @[@"chinese-hubert", @"chinese_hubert", @"chinese"]; break;
+        case RVCN_EMBEDDER_JAPANESE_HUBERT_BASE: needles = @[@"japanese-hubert", @"japanese_hubert", @"japanese"]; break;
+        case RVCN_EMBEDDER_KOREAN_HUBERT_BASE: needles = @[@"korean-hubert", @"korean_hubert", @"korean"]; break;
+        case RVCN_EMBEDDER_SPIN: needles = @[@"spin"]; break;
+        case RVCN_EMBEDDER_SPIN_V2: needles = @[@"spin-v2", @"spin_v2", @"spin"]; break;
+        default: needles = @[@"hubert", @"contentvec"]; break;
+    }
+    NSMutableArray<NSURL *> *matches = [NSMutableArray array];
+    for (NSURL *url in urls ?: @[]) {
+        NSString *name = url.lastPathComponent.lowercaseString;
+        for (NSString *needle in needles) {
+            if ([name containsString:needle]) {
+                [matches addObject:url];
+                break;
+            }
+        }
+    }
+    if (matches.count == 1) return matches.firstObject.path;
+    if (matches.count > 1) {
+        if (error) *error = [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
+                                                code:-11
+                                            userInfo:@{NSLocalizedDescriptionKey:
+                                                           @"Multiple compatible HuBERT/ContentVec dependencies were found."}];
+    } else if (error) {
+        *error = [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
+                                    code:-12
+                                userInfo:@{NSLocalizedDescriptionKey:
+                                               @"A matching HuBERT/ContentVec dependency is missing."}];
+    }
+    return nil;
+}
+
+- (nullable NSString *)findF0DependencyForModelAtPath:(NSString *)modelPath
+                                                 error:(NSError * _Nullable * _Nullable)error {
+    rvcn_model_info probe;
+    memset(&probe, 0, sizeof probe);
+    if (rvcn_probe_model(modelPath.fileSystemRepresentation, &probe) != RVCN_OK) {
+        if (error) *error = [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
+                                                code:-13
+                                            userInfo:@{NSLocalizedDescriptionKey:@"RVC model probe failed."}];
+        return nil;
+    }
+    if (!probe.has_f0) {
+        if (error) *error = nil;
+        return nil;
+    }
+    NSArray<NSURL *> *urls = [self dependencyURLsForDirectory:modelPath.stringByDeletingLastPathComponent];
+    NSString *rmvpe = nil;
+    NSString *astraf0 = nil;
+    for (NSURL *url in urls ?: @[]) {
+        NSString *name = url.lastPathComponent.lowercaseString;
+        if ([name containsString:@"rmvpe"] && !rmvpe) rmvpe = url.path;
+        if ([name containsString:@"astraf0"] && !astraf0) astraf0 = url.path;
+    }
+    NSString *dependency = rmvpe ?: astraf0;
+    if (!dependency && error) {
+        *error = [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
+                                    code:-14
+                                userInfo:@{NSLocalizedDescriptionKey:
+                                               @"This F0 model requires RMVPE or AstraF0."}];
+    }
+    return dependency;
+}
+
 + (instancetype)sharedManager {
     static VCAModelManager *manager;
     static dispatch_once_t onceToken;
@@ -31,18 +162,196 @@
 
     NSFileManager *manager = NSFileManager.defaultManager;
     NSMutableArray<NSString *> *paths = [NSMutableArray array];
-    NSError *error = nil;
-    NSArray<NSURL *> *files = [manager contentsOfDirectoryAtURL:root
-                                     includingPropertiesForKeys:@[NSURLIsRegularFileKey, NSURLFileSizeKey]
-                                                        options:NSDirectoryEnumerationSkipsHiddenFiles
-                                                          error:&error];
-    if (error) return @[];
-    for (NSURL *file in files) {
+    NSDirectoryEnumerator *enumerator =
+        [manager enumeratorAtURL:root
+     includingPropertiesForKeys:@[NSURLIsRegularFileKey, NSURLFileSizeKey]
+                        options:NSDirectoryEnumerationSkipsHiddenFiles
+                   errorHandler:^BOOL(NSURL * _Nonnull url, NSError * _Nonnull enumerationError) {
+                       return YES;
+                   }];
+    for (NSURL *file in enumerator) {
         if ([file.pathExtension.lowercaseString isEqualToString:@"pth"]) {
             [paths addObject:file.path];
         }
     }
     return [paths copy];
+}
+
+- (BOOL)importModelAtURL:(NSURL *)sourceURL
+                    error:(NSError * _Nullable * _Nullable)error {
+    if (!sourceURL || ![sourceURL.pathExtension.lowercaseString isEqualToString:@"pth"]) {
+        if (error) *error = [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
+                                                code:-20
+                                            userInfo:@{NSLocalizedDescriptionKey:@"Only RVC .pth model files can be imported."}];
+        return NO;
+    }
+
+    NSError *directoryError = nil;
+    if (![VCAPathHelper ensureVoiceToneDirectoriesWithError:&directoryError]) {
+        if (error) *error = directoryError ?: [NSError errorWithDomain:@"com.beruxboss.voicetone.paths"
+                                                                  code:-21
+                                                              userInfo:@{NSLocalizedDescriptionKey:@"Unable to prepare VoiceTone directories."}];
+        return NO;
+    }
+    NSURL *models = [VCAPathHelper voiceToneModelsURL];
+    if (!models) {
+        if (error) *error = [NSError errorWithDomain:@"com.beruxboss.voicetone.paths"
+                                                code:-22
+                                            userInfo:@{NSLocalizedDescriptionKey:@"Unable to resolve the VoiceTone Models directory."}];
+        return NO;
+    }
+
+    NSURL *destination = [models URLByAppendingPathComponent:sourceURL.lastPathComponent];
+    NSFileManager *fileManager = NSFileManager.defaultManager;
+    if ([fileManager fileExistsAtPath:destination.path]) {
+        if (error) *error = [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
+                                                code:-23
+                                            userInfo:@{NSLocalizedDescriptionKey:
+                                                           @"A model with this filename already exists. Existing files were not overwritten."}];
+        return NO;
+    }
+
+    BOOL scoped = [sourceURL startAccessingSecurityScopedResource];
+    NSError *copyError = nil;
+    NSString *temporaryName =
+        [NSString stringWithFormat:@".voice-tone-import-%@", NSUUID.UUID.UUIDString];
+    NSURL *temporaryDirectory =
+        [models URLByAppendingPathComponent:temporaryName isDirectory:YES];
+    if (![fileManager createDirectoryAtURL:temporaryDirectory
+               withIntermediateDirectories:YES
+                                attributes:nil
+                                     error:&copyError]) {
+        if (scoped) [sourceURL stopAccessingSecurityScopedResource];
+        if (error) *error = copyError ?: [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
+                                                             code:-24
+                                                         userInfo:@{NSLocalizedDescriptionKey:@"Unable to create a temporary import directory."}];
+        return NO;
+    }
+
+    NSURL *temporaryModel =
+        [temporaryDirectory URLByAppendingPathComponent:sourceURL.lastPathComponent];
+    BOOL copiedModel =
+        [fileManager copyItemAtURL:sourceURL toURL:temporaryModel error:&copyError];
+    if (!copiedModel) {
+        [fileManager removeItemAtURL:temporaryDirectory error:nil];
+        if (scoped) [sourceURL stopAccessingSecurityScopedResource];
+        if (error) *error = copyError ?: [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
+                                                             code:-25
+                                                         userInfo:@{NSLocalizedDescriptionKey:@"The model copy failed."}];
+        return NO;
+    }
+
+    NSURL *sourceDirectory = sourceURL.URLByDeletingLastPathComponent;
+    NSArray<NSURL *> *sourceDependencies =
+        [self dependencyURLsForDirectory:sourceDirectory.path];
+    NSMutableArray<NSURL *> *temporaryDependencies = [NSMutableArray array];
+    for (NSURL *sourceDependency in sourceDependencies ?: @[]) {
+        NSString *name = sourceDependency.lastPathComponent.lowercaseString;
+        BOOL relevant =
+            [name hasSuffix:@".index"] ||
+            [name containsString:@"hubert"] ||
+            [name containsString:@"contentvec"] ||
+            [name containsString:@"rmvpe"] ||
+            [name containsString:@"astraf0"] ||
+            [name hasSuffix:@".pt"];
+        if (!relevant) continue;
+        NSURL *temporaryDependency =
+            [temporaryDirectory URLByAppendingPathComponent:sourceDependency.lastPathComponent];
+        if ([fileManager fileExistsAtPath:temporaryDependency.path]) continue;
+        if (![fileManager copyItemAtURL:sourceDependency
+                                  toURL:temporaryDependency
+                                  error:&copyError]) {
+            [fileManager removeItemAtURL:temporaryDirectory error:nil];
+            if (scoped) [sourceURL stopAccessingSecurityScopedResource];
+            if (error) *error = copyError ?: [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
+                                                                 code:-26
+                                                             userInfo:@{NSLocalizedDescriptionKey:@"A model dependency copy failed."}];
+            return NO;
+        }
+        [temporaryDependencies addObject:temporaryDependency];
+    }
+
+    VCAModelMetadata *metadata =
+        [self probeModelAtPath:temporaryModel.path error:&copyError];
+    if (!metadata) {
+        [fileManager removeItemAtURL:temporaryDirectory error:nil];
+        if (scoped) [sourceURL stopAccessingSecurityScopedResource];
+        if (error) *error = copyError ?: [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
+                                                             code:-27
+                                                         userInfo:@{NSLocalizedDescriptionKey:@"The copied model failed native probing."}];
+        return NO;
+    }
+
+    NSError *dependencyError = nil;
+    NSString *hubert = [self findHubertForModelAtPath:temporaryModel.path error:&dependencyError];
+    if (!hubert) {
+        [fileManager removeItemAtURL:temporaryDirectory error:nil];
+        if (scoped) [sourceURL stopAccessingSecurityScopedResource];
+        if (error) *error = dependencyError ?: [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
+                                                                  code:-28
+                                                              userInfo:@{NSLocalizedDescriptionKey:@"A matching HuBERT/ContentVec dependency is missing."}];
+        return NO;
+    }
+    NSString *f0Dependency = [self findF0DependencyForModelAtPath:temporaryModel.path error:&dependencyError];
+    rvcn_model_info probe;
+    memset(&probe, 0, sizeof probe);
+    if (rvcn_probe_model(temporaryModel.path.fileSystemRepresentation, &probe) == RVCN_OK &&
+        probe.has_f0 && !f0Dependency) {
+        [fileManager removeItemAtURL:temporaryDirectory error:nil];
+        if (scoped) [sourceURL stopAccessingSecurityScopedResource];
+        if (error) *error = dependencyError ?: [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
+                                                                  code:-29
+                                                              userInfo:@{NSLocalizedDescriptionKey:@"This F0 model requires RMVPE or AstraF0."}];
+        return NO;
+    }
+
+    NSString *indexPath = [self findIndexForModelAtPath:temporaryModel.path];
+    if (indexPath) {
+        rvcn_index_info indexProbe;
+        memset(&indexProbe, 0, sizeof indexProbe);
+        if (rvcn_probe_index(indexPath.fileSystemRepresentation, &indexProbe) != RVCN_OK) {
+            [fileManager removeItemAtURL:temporaryDirectory error:nil];
+            if (scoped) [sourceURL stopAccessingSecurityScopedResource];
+            if (error) *error = [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
+                                                    code:-30
+                                                userInfo:@{NSLocalizedDescriptionKey:@"The imported index file is invalid."}];
+            return NO;
+        }
+    }
+
+    BOOL movedModel = [fileManager moveItemAtURL:temporaryModel toURL:destination error:&copyError];
+    if (!movedModel) {
+        [fileManager removeItemAtURL:temporaryDirectory error:nil];
+        if (scoped) [sourceURL stopAccessingSecurityScopedResource];
+        if (error) *error = copyError ?: [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
+                                                             code:-31
+                                                         userInfo:@{NSLocalizedDescriptionKey:@"The model could not be committed into Models."}];
+        return NO;
+    }
+
+    for (NSURL *temporaryDependency in temporaryDependencies) {
+        NSURL *finalDependency =
+            [models URLByAppendingPathComponent:temporaryDependency.lastPathComponent];
+        if ([fileManager fileExistsAtPath:finalDependency.path]) continue;
+        NSError *dependencyCopyError = nil;
+        if (![fileManager moveItemAtURL:temporaryDependency
+                                  toURL:finalDependency
+                                  error:&dependencyCopyError]) {
+            [fileManager removeItemAtURL:destination error:nil];
+            [fileManager removeItemAtURL:temporaryDirectory error:nil];
+            if (scoped) [sourceURL stopAccessingSecurityScopedResource];
+            if (error) *error = dependencyCopyError ?: [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
+                                                                           code:-32
+                                                                       userInfo:@{NSLocalizedDescriptionKey:
+                                                                                      @"A dependency could not be committed atomically."}];
+            return NO;
+        }
+    }
+
+    [fileManager removeItemAtURL:temporaryDirectory error:nil];
+    if (scoped) [sourceURL stopAccessingSecurityScopedResource];
+    if (error) *error = nil;
+    return YES;
 }
 
 - (nullable VCAModelMetadata *)probeModelAtPath:(NSString *)modelPath
@@ -94,22 +403,12 @@
         default: embedder = @"Unknown"; break;
     }
     NSMutableArray *dependencies = [NSMutableArray array];
-    NSString *directory = modelPath.stringByDeletingLastPathComponent;
-    NSDirectoryEnumerator *enumerator =
-        [NSFileManager.defaultManager enumeratorAtURL:[NSURL fileURLWithPath:directory]
-                          includingPropertiesForKeys:nil
-                                             options:NSDirectoryEnumerationSkipsHiddenFiles
-                                        errorHandler:nil];
-    for (NSURL *file in enumerator) {
-        NSString *name = file.lastPathComponent.lowercaseString;
-        if ([name containsString:@"hubert"] || [name containsString:@"contentvec"]) {
-            [dependencies addObject:file.path];
-        }
-        if ([name containsString:@"rmvpe"] || [name containsString:@"astraf0"]) {
-            [dependencies addObject:file.path];
-        }
-        if ([name hasSuffix:@".index"]) [dependencies addObject:file.path];
-    }
+    NSString *hubert = [self findHubertForModelAtPath:modelPath error:nil];
+    NSString *f0 = [self findF0DependencyForModelAtPath:modelPath error:nil];
+    NSString *index = [self findIndexForModelAtPath:modelPath];
+    if (hubert) [dependencies addObject:hubert];
+    if (f0) [dependencies addObject:f0];
+    if (index) [dependencies addObject:index];
     metadata.dependencies = [dependencies copy];
     metadata.compatibility = probe.has_f0
         ? [NSString stringWithFormat:@"F0 model; %@; %@", embedder,
@@ -133,32 +432,33 @@
     }
     self.state = VCAModelStateModelLoading;
 
-    NSString *hubertPath = nil;
-    NSString *rmvpePath = nil;
-    NSString *modelDirectory = modelPath.stringByDeletingLastPathComponent;
-    NSDirectoryEnumerator *enumerator =
-        [NSFileManager.defaultManager enumeratorAtURL:[NSURL fileURLWithPath:modelDirectory]
-                          includingPropertiesForKeys:nil
-                                             options:NSDirectoryEnumerationSkipsHiddenFiles
-                                        errorHandler:nil];
-    for (NSURL *file in enumerator) {
-        NSString *name = file.lastPathComponent.lowercaseString;
-        if (!hubertPath && ([name containsString:@"hubert"] || [name containsString:@"contentvec"]))
-            hubertPath = file.path;
-        if (!rmvpePath && ([name containsString:@"rmvpe"] || [name containsString:@"astraf0"]))
-            rmvpePath = file.path;
-    }
+    NSError *nativeError = nil;
+    NSString *hubertPath =
+        [self findHubertForModelAtPath:modelPath error:&nativeError];
     if (!hubertPath) {
         self.state = VCAModelStateModelInvalid;
-        if (error) *error = [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
-                                                code:-3
-                                            userInfo:@{NSLocalizedDescriptionKey:
-                                                           @"HuBERT/ContentVec dependency is missing."}];
-        self.lastError = error ? *error : nil;
+        if (error) *error = nativeError ?: [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
+                                                               code:-3
+                                                           userInfo:@{NSLocalizedDescriptionKey:
+                                                                          @"HuBERT/ContentVec dependency is missing."}];
+        self.lastError = error ? *error : nativeError;
+        return nil;
+    }
+    NSString *rmvpePath =
+        [self findF0DependencyForModelAtPath:modelPath error:&nativeError];
+    rvcn_model_info probe;
+    memset(&probe, 0, sizeof probe);
+    if (rvcn_probe_model(modelPath.fileSystemRepresentation, &probe) == RVCN_OK &&
+        probe.has_f0 && rmvpePath.length == 0) {
+        self.state = VCAModelStateModelInvalid;
+        if (error) *error = nativeError ?: [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
+                                                               code:-3
+                                                           userInfo:@{NSLocalizedDescriptionKey:
+                                                                          @"RMVPE/AstraF0 dependency is missing."}];
+        self.lastError = error ? *error : nativeError;
         return nil;
     }
 
-    NSError *nativeError = nil;
     VCAVoiceProcessor *processor =
         [[VCAVoiceProcessor alloc] initWithSynthModelPath:modelPath
                                            hubertModelPath:hubertPath

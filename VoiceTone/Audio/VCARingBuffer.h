@@ -15,6 +15,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (size_t)push:(const float *)samples count:(size_t)count;
 - (size_t)pop:(float *)samples count:(size_t)count;
 - (size_t)copy:(float *)samples count:(size_t)count;
+- (void)reset;
 - (void)resetCounters;
 @end
 

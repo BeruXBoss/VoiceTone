@@ -89,8 +89,8 @@
 
 - (void)resetForRouteChange {
     [self.worker resetStream];
-    [self.inputBuffer resetCounters];
-    [self.outputBuffer resetCounters];
+    [self.inputBuffer reset];
+    [self.outputBuffer reset];
 }
 
 - (BOOL)setPitch:(float)pitch error:(NSError * _Nullable * _Nullable)error {

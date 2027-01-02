@@ -23,6 +23,10 @@ int main(int argc, char **argv) {
                      "missing model probe returns an error");
     passed &= expect(rvcn_probe_model(NULL, &probe) == RVCN_ERR_ARG,
                      "null model probe returns RVCN_ERR_ARG");
+    rvcn_index_info indexProbe;
+    memset(&indexProbe, 0, sizeof indexProbe);
+    passed &= expect(rvcn_probe_index(NULL, &indexProbe) == RVCN_ERR_ARG,
+                     "null index probe returns RVCN_ERR_ARG");
 
     char junk[] = "not an RVC checkpoint";
     char temp_path[] = "/tmp/voicetone-rvc-junk-XXXXXX";
@@ -60,6 +64,12 @@ int main(int argc, char **argv) {
                      "reset null stream fails cleanly");
 
     rvcn_stream_destroy(NULL);
+    passed &= expect(rvcn_stream_set_index(NULL, 0.f, 0.5f) == RVCN_ERR_ARG,
+                     "index update on null stream fails cleanly");
+    passed &= expect(rvcn_stream_set_pitch_shift(NULL, 0.f) == RVCN_ERR_ARG,
+                     "pitch update on null stream fails cleanly");
+    passed &= expect(rvcn_stream_process(NULL, NULL, 0, NULL, 0, NULL) == RVCN_ERR_ARG,
+                     "process on null stream fails cleanly");
     passed &= expect(rvcn_probe_model(NULL, &probe) == RVCN_ERR_ARG,
                      "destroy/reset probes remain safe");
 

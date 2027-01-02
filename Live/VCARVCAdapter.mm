@@ -1,4 +1,5 @@
 #import "VCAVoiceProcessor.h"
+#import "VoiceTone/ModelManager/VCAModelManager.h"
 
 #include "rvcn/rvcn.h"
 
@@ -54,6 +55,9 @@ static NSError *VCARVCMakeError(int code, const char *message) {
     config.out_sample_rate = sampleRateHz;
     config.threads = 2;
     config.lite_mode = RVCN_LITE_MODE_1;
+    NSString *indexPath =
+        [[VCAModelManager sharedManager] findIndexForModelAtPath:synthModelPath];
+    config.index_path = indexPath.fileSystemRepresentation;
 
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:@"com.beruxboss.voicetone"];
     config.pitch_shift = [defaults floatForKey:@"rvcPitch"];

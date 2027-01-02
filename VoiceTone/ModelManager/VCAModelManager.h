@@ -25,6 +25,13 @@ typedef NS_ENUM(NSInteger, VCAModelState) {
 
 + (instancetype)sharedManager;
 - (NSArray<NSString *> *)scanModelsInDirectory:(nullable NSURL *)directory;
+- (nullable NSString *)findIndexForModelAtPath:(NSString *)modelPath;
+- (nullable NSString *)findHubertForModelAtPath:(NSString *)modelPath
+                                          error:(NSError * _Nullable * _Nullable)error;
+- (nullable NSString *)findF0DependencyForModelAtPath:(NSString *)modelPath
+                                                 error:(NSError * _Nullable * _Nullable)error;
+- (BOOL)importModelAtURL:(NSURL *)sourceURL
+                    error:(NSError * _Nullable * _Nullable)error;
 - (nullable VCAModelMetadata *)probeModelAtPath:(NSString *)modelPath
                                            error:(NSError * _Nullable * _Nullable)error;
 - (nullable VCAVoiceProcessor *)loadModelPath:(NSString *)modelPath

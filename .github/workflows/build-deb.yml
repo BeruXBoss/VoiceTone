@@ -21,20 +21,70 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  host-tests:
+    name: Linux host tests and configuration checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Validate workflow YAML and embedded Bash
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          git diff --check
+          ruby -ryaml -ropen3 -e '
+            workflow = YAML.load_file(ARGV.fetch(0))
+            jobs = workflow.fetch("jobs")
+            jobs.each do |job_name, job|
+              (job["steps"] || []).each_with_index do |step, index|
+                next unless step["run"]
+                shell = step.fetch("shell", "bash")
+                abort "#{job_name} step #{index + 1} uses unsupported shell #{shell}" unless shell == "bash"
+                _, stderr, status = Open3.capture3("bash", "-n", stdin_data: step.fetch("run"))
+                abort "#{job_name} step #{index + 1} has invalid Bash: #{stderr}" unless status.success?
+              end
+            end
+            puts "Parsed workflow YAML and validated embedded Bash."
+          ' .github/workflows/build-deb.yml
+
+          test -s Engine/RVCNative/CMakeLists.txt
+          test -s Engine/RVCNative/tests/rvcn_api_test.c
+          test -s Makefile
+
+      - name: Run RVC Native host tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake --version
+          cmake -S Engine/RVCNative -B build/rvcn-host \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/rvcn-host --config Release --target rvcn_api_test --parallel 2
+          ctest --test-dir build/rvcn-host --output-on-failure
+
   build:
     name: Build RootHide package
     runs-on: macos-15
     timeout-minutes: 45
+    needs: host-tests
 
     env:
       THEOS: ${{ github.workspace }}/.theos
       GH_TOKEN: ${{ github.token }}
       GITHUB_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+      THEOS_COMMIT: 65a40f80ce956e1e17f515341ef734891ebe56b9
+      THEOS_SDK_COMMIT: d9004f49af1355678ab87e4820a2761901a5a617
+      EXPECTED_LDID_VERSION: 2.1.5_2
 
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Verify runner environment
         shell: bash
@@ -46,7 +96,10 @@ jobs:
 
           echo "Xcode:"
           xcode-select -p
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
           clang --version
+          cmake --version
           make --version
 
           echo "Repository:"
@@ -58,25 +111,46 @@ jobs:
         run: |
           set -euo pipefail
 
-          echo "Cloning RootHide Theos..."
-          git clone --recursive https://github.com/roothide/theos.git "$THEOS"
+          fetch_pinned_commit() {
+            local repo_dir="$1"
+            local repo_url="$2"
+            local commit="$3"
+            local attempt
 
-          echo "Installing a pinned iPhoneOS SDK without GitHub API calls..."
-          SDK_REPO="$RUNNER_TEMP/theos-sdks"
+            mkdir -p "$repo_dir"
+            git -C "$repo_dir" init
+            git -C "$repo_dir" remote add origin "$repo_url"
+            for attempt in 1 2 3; do
+              if git -C "$repo_dir" fetch --depth 1 origin "$commit"; then
+                git -C "$repo_dir" checkout --detach FETCH_HEAD
+                return
+              fi
+              if [[ "$attempt" -eq 3 ]]; then
+                echo "::error::Unable to fetch $repo_url at $commit after 3 attempts."
+                return 1
+              fi
+              echo "Fetch attempt $attempt failed; retrying in $((attempt * 10)) seconds..."
+              sleep "$((attempt * 10))"
+            done
+          }
+
+          echo "Fetching pinned RootHide Theos $THEOS_COMMIT..."
+          fetch_pinned_commit "$THEOS" https://github.com/roothide/theos.git "$THEOS_COMMIT"
           for attempt in 1 2 3; do
-            rm -rf "$SDK_REPO"
-            if git clone --depth 1 https://github.com/theos/sdks.git "$SDK_REPO"; then
+            if git -C "$THEOS" submodule update --init --recursive --depth 1; then
               break
             fi
-
             if [[ "$attempt" -eq 3 ]]; then
-              echo "::error::Unable to clone theos/sdks after 3 attempts."
+              echo "::error::Unable to initialize RootHide Theos submodules after 3 attempts."
               exit 1
             fi
-
-            echo "SDK download attempt $attempt failed; retrying in 20 seconds..."
-            sleep 20
+            echo "Submodule attempt $attempt failed; retrying in $((attempt * 10)) seconds..."
+            sleep "$((attempt * 10))"
           done
+
+          echo "Fetching pinned iPhoneOS SDK source $THEOS_SDK_COMMIT..."
+          SDK_REPO="$RUNNER_TEMP/theos-sdks"
+          fetch_pinned_commit "$SDK_REPO" https://github.com/theos/sdks.git "$THEOS_SDK_COMMIT"
 
           test -d "$SDK_REPO/iPhoneOS16.5.sdk"
           mkdir -p "$THEOS/sdks"
@@ -85,6 +159,8 @@ jobs:
           test -f "$THEOS/makefiles/common.mk"
           test -d "$THEOS/sdks/iPhoneOS16.5.sdk"
 
+          echo "RootHide Theos commit: $(git -C "$THEOS" rev-parse HEAD)"
+          echo "Theos SDK repository commit: $(git -C "$SDK_REPO" rev-parse HEAD)"
           echo "RootHide Theos and iPhoneOS16.5 SDK installed."
           echo "THEOS=$THEOS"
           ls -ld "$THEOS/makefiles/common.mk" "$THEOS/sdks/iPhoneOS16.5.sdk"
@@ -99,16 +175,12 @@ jobs:
           fi
 
           command -v ldid
-          ldid -h >/dev/null 2>&1 || true
-
-      - name: Run RVC Native host tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          cmake -S Engine/RVCNative -B build/rvcn-host \
-            -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/rvcn-host --config Release --target rvcn_api_test
-          ctest --test-dir build/rvcn-host --output-on-failure
+          brew list --versions ldid libplist
+          ACTUAL_LDID_VERSION="$(brew list --versions ldid | awk '{print $2}')"
+          if [[ "$ACTUAL_LDID_VERSION" != "$EXPECTED_LDID_VERSION" ]]; then
+            echo "::error::Expected ldid $EXPECTED_LDID_VERSION, found ${ACTUAL_LDID_VERSION:-not installed by Homebrew}."
+            exit 1
+          fi
 
       - name: Build universal RVC Native library
         shell: bash
@@ -201,6 +273,11 @@ jobs:
             echo "::error::DEB metadata does not declare an arm64 architecture."
             exit 1
           fi
+          if ! grep -Eiq '^Depends:.*mobilesubstrate' "$CONTROL_FILE" ||
+             ! grep -Eiq '^Depends:.*preferenceloader' "$CONTROL_FILE"; then
+            echo "::error::DEB dependencies are missing substrate or PreferenceLoader."
+            exit 1
+          fi
 
           tar -xf "$VERIFY_DIR"/data.tar.* -C "$VERIFY_DIR"
           TWEAK_DYLIB="$(find "$VERIFY_DIR" -path '*/VoiceTone.dylib' -print -quit)"
@@ -241,6 +318,11 @@ jobs:
             echo "::error::Unexpected NSPrincipalClass: $PRINCIPAL"
             exit 1
           fi
+          PREFS_EXECUTABLE="$(find "$VERIFY_DIR" -path '*/VoiceTonePrefs.bundle/VoiceTonePrefs' -type f -print -quit)"
+          if [[ -z "$PREFS_EXECUTABLE" ]] || [[ ! -x "$PREFS_EXECUTABLE" ]]; then
+            echo "::error::Executable VoiceTonePrefs is missing or not executable."
+            exit 1
+          fi
 
           cp "$DEB_FILE" release/
 
@@ -251,55 +333,12 @@ jobs:
           echo "DEB_FILE=$DEB_FILE" >> "$GITHUB_ENV"
 
       - name: Upload workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: VoiceTone-DEB
           path: release/*.deb
           if-no-files-found: error
           retention-days: 30
-
-      - name: Verify GitHub Release
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          if [[ "$RELEASE_TAG" != v* ]]; then
-            echo "::error::Invalid release tag: $RELEASE_TAG"
-            exit 1
-          fi
-
-          echo "Checking Release: $RELEASE_TAG"
-
-          gh release view "$RELEASE_TAG" \
-            --repo "$GITHUB_REPOSITORY"
-
-      - name: Upload DEB to GitHub Release
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          echo "Uploading package to Release $RELEASE_TAG..."
-
-          gh release upload "$RELEASE_TAG" \
-            release/*.deb \
-            --repo "$GITHUB_REPOSITORY" \
-            --clobber
-
-          DEB_NAME="$(basename "$DEB_FILE")"
-          ASSET_COUNT="$(gh release view "$RELEASE_TAG" \
-            --repo "$GITHUB_REPOSITORY" \
-            --json assets \
-            --jq "[.assets[] | select(.name == \"$DEB_NAME\")] | length")"
-          if [[ "$ASSET_COUNT" != "1" ]]; then
-            echo "::error::Expected exactly one uploaded asset named $DEB_NAME."
-            exit 1
-          fi
-
-          echo "Release assets:"
-          gh release view "$RELEASE_TAG" \
-            --repo "$GITHUB_REPOSITORY" \
-            --json assets \
-            --jq '.assets[] | [.name, .size, .digest, .url] | @tsv'
 
       - name: Build summary
         if: always()
@@ -308,7 +347,9 @@ jobs:
           {
             echo "## VoiceTone Build"
             echo ""
-            echo "- Commit: $GITHUB_SHA"
+            echo "- Run ID: $GITHUB_RUN_ID"
+            echo "- Commit SHA: $GITHUB_SHA"
+            echo "- Runner: $RUNNER_OS"
             echo "- Event: $GITHUB_EVENT_NAME"
             echo "- Release: $RELEASE_TAG"
             if [[ -n "${DEB_FILE:-}" ]] && [[ -f "release/$(basename "$DEB_FILE")" ]]; then
@@ -316,8 +357,350 @@ jobs:
               echo "- DEB: $DEB_NAME"
               echo "- Size: $(stat -f%z "release/$DEB_NAME") bytes"
               echo "- SHA256: $(shasum -a 256 "release/$DEB_NAME" | awk '{print $1}')"
-              echo "- Release URL: https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/$DEB_NAME"
+              case "$GITHUB_REF" in
+                refs/heads/main|refs/tags/*)
+                  echo "- Release URL: https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/$DEB_NAME"
+                  ;;
+                *)
+                  echo "- Release upload: skipped for non-main branch"
+                  ;;
+              esac
             fi
             echo ""
             echo "Check the job steps above for build and upload status."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  linux-deb-validation:
+    name: Linux DEB validation
+    runs-on: ubuntu-24.04
+    needs: build
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - name: Download packaged artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: VoiceTone-DEB
+          path: final-deb
+
+      - name: Validate exact package on Linux
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          DEB="$(find final-deb -maxdepth 1 -type f -name '*.deb' -print -quit)"
+          test -n "$DEB"
+          DEB_NAME="$(basename "$DEB")"
+          DEB_SIZE="$(stat -c '%s' "$DEB")"
+          DEB_SHA="$(sha256sum "$DEB" | awk '{print $1}')"
+
+          dpkg-deb --info "$DEB"
+          dpkg-deb --field "$DEB" Package Version Architecture Maintainer Depends Description
+
+          CONTROL="$(dpkg-deb --field "$DEB")"
+          test "$(printf '%s\n' "$CONTROL" | sed -n 's/^Package: //p')" = "com.beruxboss.voicetone"
+          test "$(printf '%s\n' "$CONTROL" | sed -n 's/^Version: //p')" = "1.0.0"
+          printf '%s\n' "$CONTROL" | grep -Eq '^Architecture: .*arm64'
+          printf '%s\n' "$CONTROL" | grep -Eiq '^Depends:.*mobilesubstrate'
+          printf '%s\n' "$CONTROL" | grep -Eiq '^Depends:.*preferenceloader'
+
+          EXTRACT="$(mktemp -d)"
+          dpkg-deb --extract "$DEB" "$EXTRACT"
+          test -f "$EXTRACT/Library/MobileSubstrate/DynamicLibraries/VoiceTone.dylib"
+          test -f "$EXTRACT/Library/PreferenceBundles/VoiceTonePrefs.bundle/Info.plist"
+          test -f "$EXTRACT/Library/PreferenceBundles/VoiceTonePrefs.bundle/VoiceTonePrefs"
+          test -f "$EXTRACT/usr/share/doc/com.beruxboss.voicetone/copyright"
+          grep -Fq 'Copyright (c) 2026 w-okada' "$EXTRACT/usr/share/doc/com.beruxboss.voicetone/copyright"
+
+          if command -v plutil >/dev/null 2>&1; then
+            plutil -lint "$EXTRACT/Library/PreferenceBundles/VoiceTonePrefs.bundle/Info.plist"
+          fi
+          if command -v lintian >/dev/null 2>&1; then
+            lintian "$DEB" --no-tag-display-limit 2>&1 | tee linux-lintian.txt || true
+          fi
+
+          find "$EXTRACT" -type f -printf '%P %s %m\n' | sort > linux-deb-manifest.txt
+          find "$EXTRACT" -type l -printf '%P -> %l\n' | sort >> linux-deb-manifest.txt
+
+          dpkg-deb --contents "$DEB" > linux-deb-archive.txt
+
+          python3 - "$DEB_NAME" "$DEB_SIZE" "$DEB_SHA" "$GITHUB_SHA" "$GITHUB_RUN_ID" <<'PY'
+          import json, sys
+          name, size, sha, commit, run_id = sys.argv[1:]
+          report = {
+              "platform": "linux",
+              "result": "passed",
+              "debian_package": name,
+              "package_size": int(size),
+              "package_sha256": sha,
+              "commit": commit,
+              "workflow_run_id": int(run_id),
+          }
+          with open("linux-deb-validation.json", "w", encoding="utf-8") as f:
+              json.dump(report, f, indent=2)
+              f.write("\n")
+          PY
+
+          cat > linux-deb-validation.txt <<EOF
+          Linux DEB validation: PASSED
+          Package: $DEB_NAME
+          Commit: $GITHUB_SHA
+          Workflow run: $GITHUB_RUN_ID
+          Raw DEB size: $DEB_SIZE bytes
+          Raw DEB SHA256: $DEB_SHA
+          Package metadata: com.beruxboss.voicetone 1.0.0 arm64
+          Required RootHide paths: present
+          EOF
+
+      - name: Upload Linux validation reports
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Linux-DEB-validation
+          path: |
+            linux-deb-validation.txt
+            linux-deb-validation.json
+            linux-deb-manifest.txt
+            linux-deb-archive.txt
+            linux-lintian.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  macos-deb-validation:
+    name: macOS DEB validation
+    runs-on: macos-15
+    needs: build
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - name: Download packaged artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: VoiceTone-DEB
+          path: final-deb
+
+      - name: Validate exact package on macOS
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          DEB="$(find final-deb -maxdepth 1 -type f -name '*.deb' -print -quit)"
+          test -n "$DEB"
+          DEB_NAME="$(basename "$DEB")"
+          DEB_SIZE="$(stat -f%z "$DEB")"
+          DEB_SHA="$(shasum -a 256 "$DEB" | awk '{print $1}')"
+
+          VERIFY_DIR="$(mktemp -d)"
+          tar -xf "$DEB" -C "$VERIFY_DIR"
+          CONTROL_ARCHIVE="$(find "$VERIFY_DIR" -maxdepth 1 -type f -name 'control.tar.*' -print -quit)"
+          test -n "$CONTROL_ARCHIVE"
+          mkdir -p "$VERIFY_DIR/control"
+          tar -xf "$CONTROL_ARCHIVE" -C "$VERIFY_DIR/control"
+          CONTROL_FILE="$(find "$VERIFY_DIR/control" -type f -name control -print -quit)"
+          test -n "$CONTROL_FILE"
+          grep -Fxq 'Package: com.beruxboss.voicetone' "$CONTROL_FILE"
+          grep -Fxq 'Version: 1.0.0' "$CONTROL_FILE"
+          grep -Eiq '^Architecture: .*arm64' "$CONTROL_FILE"
+
+          tar -xf "$VERIFY_DIR"/data.tar.* -C "$VERIFY_DIR"
+          TWEAK_DYLIB="$(find "$VERIFY_DIR" -path '*/VoiceTone.dylib' -print -quit)"
+          PREFS_EXECUTABLE="$(find "$VERIFY_DIR" -path '*/VoiceTonePrefs.bundle/VoiceTonePrefs' -print -quit)"
+          test -n "$TWEAK_DYLIB"
+          test -n "$PREFS_EXECUTABLE"
+          test -x "$PREFS_EXECUTABLE"
+
+          xcrun lipo -info "$TWEAK_DYLIB"
+          for arch in arm64 arm64e; do
+            xcrun nm -arch "$arch" -gU "$TWEAK_DYLIB" > "voicetone-symbols-$arch.txt"
+            for symbol in rvcn_stream_config_init rvcn_stream_create rvcn_stream_process rvcn_stream_destroy rvcn_probe_model rvcn_probe_index; do
+              grep -Fq "$symbol" "voicetone-symbols-$arch.txt"
+            done
+          done
+          otool -L "$TWEAK_DYLIB" > voicetone-linked-libraries.txt
+          file "$TWEAK_DYLIB" "$PREFS_EXECUTABLE" > macos-macho-files.txt
+
+          INFO_PLIST="$(find "$VERIFY_DIR" -path '*/VoiceTonePrefs.bundle/Info.plist' -print -quit)"
+          test -n "$INFO_PLIST"
+          plutil -lint "$INFO_PLIST"
+          PRINCIPAL="$(/usr/libexec/PlistBuddy -c 'Print :NSPrincipalClass' "$INFO_PLIST")"
+          test "$PRINCIPAL" = "VCAHomeController"
+
+          find "$VERIFY_DIR" -type f -printf '%P %s %m\n' 2>/dev/null | sort > macos-deb-manifest.txt || {
+            find "$VERIFY_DIR" -type f -exec shasum -a 256 {} + | sort > macos-deb-manifest.txt
+          }
+
+          python3 - "$DEB_NAME" "$DEB_SIZE" "$DEB_SHA" "$GITHUB_SHA" "$GITHUB_RUN_ID" <<'PY'
+          import json, sys
+          name, size, sha, commit, run_id = sys.argv[1:]
+          report = {
+              "platform": "macos",
+              "result": "passed",
+              "debian_package": name,
+              "package_size": int(size),
+              "package_sha256": sha,
+              "commit": commit,
+              "workflow_run_id": int(run_id),
+          }
+          with open("macos-deb-validation.json", "w", encoding="utf-8") as f:
+              json.dump(report, f, indent=2)
+              f.write("\n")
+          PY
+
+          cat > macos-deb-validation.txt <<EOF
+          macOS DEB validation: PASSED
+          Package: $DEB_NAME
+          Commit: $GITHUB_SHA
+          Workflow run: $GITHUB_RUN_ID
+          Raw DEB size: $DEB_SIZE bytes
+          Raw DEB SHA256: $DEB_SHA
+          Mach-O architectures: arm64 arm64e
+          EOF
+
+      - name: Upload macOS validation reports
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: macOS-DEB-validation
+          path: |
+            macos-deb-validation.txt
+            macos-deb-validation.json
+            macos-deb-manifest.txt
+            macos-macho-files.txt
+            voicetone-linked-libraries.txt
+            voicetone-symbols-arm64.txt
+            voicetone-symbols-arm64e.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  final-release:
+    name: Final artifact gate and Release upload
+    runs-on: ubuntu-24.04
+    needs:
+      - build
+      - linux-deb-validation
+      - macos-deb-validation
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
+    timeout-minutes: 20
+    permissions:
+      contents: write
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+
+    steps:
+      - name: Download the exact DEB artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: VoiceTone-DEB
+          path: final-deb
+
+      - name: Download Linux validation
+        uses: actions/download-artifact@v4
+        with:
+          name: Linux-DEB-validation
+          path: linux-validation
+
+      - name: Download macOS validation
+        uses: actions/download-artifact@v4
+        with:
+          name: macOS-DEB-validation
+          path: macos-validation
+
+      - name: Compare cross-platform validation and publish
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test "$RELEASE_TAG" != ""
+          [[ "$RELEASE_TAG" == v* ]] || { echo "::error::Invalid release tag: $RELEASE_TAG"; exit 1; }
+
+          DEB="$(find final-deb -maxdepth 1 -type f -name '*.deb' -print -quit)"
+          test -n "$DEB"
+          DEB_NAME="$(basename "$DEB")"
+          DEB_SIZE="$(stat -c '%s' "$DEB")"
+          DEB_SHA="$(sha256sum "$DEB" | awk '{print $1}')"
+
+          python3 - "$DEB_NAME" "$DEB_SIZE" "$DEB_SHA" \
+            linux-validation/linux-deb-validation.json \
+            macos-validation/macos-deb-validation.json \
+            "$GITHUB_SHA" "$GITHUB_RUN_ID" <<'PY'
+          import json, sys
+          name, size, sha, linux_path, macos_path, commit, run_id = sys.argv[1:]
+          with open(linux_path, encoding="utf-8") as f:
+              linux = json.load(f)
+          with open(macos_path, encoding="utf-8") as f:
+              macos = json.load(f)
+          for platform in (linux, macos):
+              assert platform["result"] == "passed", platform
+              assert platform["debian_package"] == name, platform
+              assert platform["package_size"] == int(size), platform
+              assert platform["package_sha256"] == sha, platform
+              assert platform["commit"] == commit, platform
+              assert platform["workflow_run_id"] == int(run_id), platform
+          manifest = {
+              "package_name": name,
+              "package_version": "1.0.0",
+              "commit": commit,
+              "workflow_run_id": int(run_id),
+              "architecture": "iphoneos-arm64e",
+              "raw_deb_size": int(size),
+              "raw_deb_sha256": sha,
+              "linux_validation": "passed",
+              "macos_validation": "passed",
+              "linux_result": linux,
+              "macos_result": macos,
+              "validation_timestamp": "${{ github.run_attempt }}",
+          }
+          with open("voice-tone-validation-manifest.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+          PY
+
+          cat > voice-tone-validation-manifest.txt <<EOF
+          VoiceTone final artifact manifest
+          Package: $DEB_NAME
+          Commit: $GITHUB_SHA
+          Workflow run: $GITHUB_RUN_ID
+          Architecture: iphoneos-arm64e
+          Raw DEB size: $DEB_SIZE bytes
+          Raw DEB SHA256: $DEB_SHA
+          Linux validation: PASSED
+          macOS validation: PASSED
+          EOF
+
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY"
+          gh release upload "$RELEASE_TAG" \
+            "$DEB" \
+            linux-validation/linux-deb-validation.txt \
+            linux-validation/linux-deb-validation.json \
+            macos-validation/macos-deb-validation.txt \
+            macos-validation/macos-deb-validation.json \
+            voice-tone-validation-manifest.txt \
+            voice-tone-validation-manifest.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
+
+          ASSET_RECORD="$(gh release view "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --json assets \
+            --jq ".assets[] | select(.name == \"$DEB_NAME\") | [.size, .digest] | @tsv")"
+          IFS=$'\t' read -r REMOTE_SIZE REMOTE_DIGEST <<< "$ASSET_RECORD"
+          test "$REMOTE_SIZE" = "$DEB_SIZE"
+          test "$REMOTE_DIGEST" = "sha256:$DEB_SHA"
+
+          {
+            echo "## VoiceTone Final Artifact"
+            echo ""
+            echo "- Commit: $GITHUB_SHA"
+            echo "- Workflow run: $GITHUB_RUN_ID"
+            echo "- DEB: $DEB_NAME"
+            echo "- Size: $DEB_SIZE bytes"
+            echo "- SHA256: $DEB_SHA"
+            echo "- Linux validation: passed"
+            echo "- macOS validation: passed"
+            echo "- Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$RELEASE_TAG"
           } >> "$GITHUB_STEP_SUMMARY"

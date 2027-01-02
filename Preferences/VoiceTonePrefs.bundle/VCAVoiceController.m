@@ -354,45 +354,13 @@ didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     }
 
     NSError *error = nil;
-    if (![VCAPathHelper ensureVoiceToneDirectoriesWithError:&error]) {
-        [self showRVCImportError:error.localizedDescription ?: @"Không thể tạo thư mục VoiceTone."];
-        return;
-    }
-    NSURL *models = [VCAPathHelper voiceToneModelsURL];
-    NSURL *destination = [models URLByAppendingPathComponent:url.lastPathComponent];
-    BOOL isStarted = [url startAccessingSecurityScopedResource];
-    BOOL copied = [NSFileManager.defaultManager copyItemAtURL:url
-                                                        toURL:destination
-                                                        error:&error];
-    if (copied) {
-        NSURL *sourceDirectory = url.URLByDeletingLastPathComponent;
-        NSDirectoryEnumerator *enumerator =
-            [NSFileManager.defaultManager enumeratorAtURL:sourceDirectory
-                              includingPropertiesForKeys:nil
-                                                 options:NSDirectoryEnumerationSkipsHiddenFiles
-                                            errorHandler:nil];
-        for (NSURL *source in enumerator) {
-            NSString *name = source.lastPathComponent.lowercaseString;
-            BOOL dependency = [name hasSuffix:@".pt"] ||
-                              [name containsString:@"hubert"] ||
-                              [name containsString:@"rmvpe"] ||
-                              [name containsString:@"astraf0"] ||
-                              [name hasSuffix:@".index"];
-            if (!dependency) continue;
-            NSURL *dependencyDestination =
-                [models URLByAppendingPathComponent:source.lastPathComponent];
-            [NSFileManager.defaultManager removeItemAtURL:dependencyDestination error:nil];
-            [NSFileManager.defaultManager copyItemAtURL:source
-                                                  toURL:dependencyDestination
-                                                  error:nil];
-        }
-    }
-    if (isStarted) [url stopAccessingSecurityScopedResource];
-    if (!copied) {
+    if (![[VCAModelManager sharedManager] importModelAtURL:url error:&error]) {
         [self showRVCImportError:error.localizedDescription ?: @"Không thể nhập mô hình."];
         return;
     }
 
+    NSURL *models = [VCAPathHelper voiceToneModelsURL];
+    NSURL *destination = [models URLByAppendingPathComponent:url.lastPathComponent];
     VCAModelMetadata *metadata =
         [[VCAModelManager sharedManager] probeModelAtPath:destination.path error:&error];
     if (!metadata) {
