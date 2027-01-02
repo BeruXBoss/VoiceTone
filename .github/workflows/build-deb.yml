@@ -380,7 +380,7 @@ jobs:
 
     steps:
       - name: Download packaged artifact
-        uses: actions/download-artifact@d3f86a106a0bac4f0fadc2f0e0f7e1c1af57b94a # v4.3.0
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: VoiceTone-DEB
           path: final-deb
@@ -477,7 +477,7 @@ jobs:
 
     steps:
       - name: Download packaged artifact
-        uses: actions/download-artifact@d3f86a106a0bac4f0fadc2f0e0f7e1c1af57b94a # v4.3.0
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: VoiceTone-DEB
           path: final-deb
@@ -593,19 +593,19 @@ jobs:
 
     steps:
       - name: Download the exact DEB artifact
-        uses: actions/download-artifact@d3f86a106a0bac4f0fadc2f0e0f7e1c1af57b94a # v4.3.0
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: VoiceTone-DEB
           path: final-deb
 
       - name: Download Linux validation
-        uses: actions/download-artifact@d3f86a106a0bac4f0fadc2f0e0f7e1c1af57b94a # v4.3.0
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Linux-DEB-validation
           path: linux-validation
 
       - name: Download macOS validation
-        uses: actions/download-artifact@d3f86a106a0bac4f0fadc2f0e0f7e1c1af57b94a # v4.3.0
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: macOS-DEB-validation
           path: macos-validation
