@@ -157,4 +157,12 @@ static NSError *VCARVCMakeError(int code, const char *message) {
     return YES;
 }
 
+- (void *)nativeStream {
+    return _stream;
+}
+
+- (void *)nativeStreamOpaque {
+    return [self nativeStream];
+}
+
 @end
