@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+NS_ASSUME_NONNULL_BEGIN
 
 @class VCARingBuffer;
 @class VCARVCWorker;
@@ -32,3 +33,4 @@ typedef NS_ENUM(NSInteger, VCAAudioPipelineState) {
 - (void)markProcessingError:(NSError *)error;
 - (void)markUnsupportedApplication;
 @end
+NS_ASSUME_NONNULL_END
