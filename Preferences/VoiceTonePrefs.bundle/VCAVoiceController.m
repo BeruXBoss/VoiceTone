@@ -334,7 +334,7 @@ static NSString * const VCAToneCellID = @"VCAToneCard";
                                             handler:^(UIAlertAction * _Nonnull action) {
         UIDocumentPickerViewController *picker =
             [[UIDocumentPickerViewController alloc]
-             initForOpeningContentTypes:@[UTType.data]
+             initForOpeningContentTypes:@[UTTypeData]
              asCopy:YES];
         picker.delegate = self;
         [self presentViewController:picker animated:YES completion:nil];
