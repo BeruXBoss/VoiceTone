@@ -91,9 +91,13 @@ int main() {
         VCARVCWorker *worker = [[VCARVCWorker alloc]
             initWithProcessor:(VCAVoiceProcessor *)processor
                  inputBuffer:input outputBuffer:output];
-        passed &= expect([worker start] && [worker start], "worker starts idempotently");
-        passed &= expect(waitFor([&] { return worker.state == VCARVCWorkerStateReady; }),
-                         "worker reaches Ready");
+        const BOOL firstStart = [worker start];
+        const VCARVCWorkerState stateAfterStart = worker.state;
+        const BOOL secondStart = [worker start];
+        passed &= expect(firstStart && secondStart, "worker starts idempotently");
+        passed &= expect(stateAfterStart == VCARVCWorkerStateReady &&
+                         worker.state == VCARVCWorkerStateReady,
+                         "start returns only after worker reaches Ready");
 
         [worker setPitch:1.f indexRate:0.25f protect:0.1f];
         float inputSamples[32], outputSamples[32]{};
