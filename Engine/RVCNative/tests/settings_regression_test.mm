@@ -5,17 +5,30 @@
 
 #include <cmath>
 #include <cstdio>
+#include <atomic>
+#include <chrono>
+#include <thread>
 
-static int notifications = 0;
+static std::atomic<int> notifications{0};
 static int settingsObserverToken;
 static void settingsChanged(CFNotificationCenterRef center, void *observer,
                             CFStringRef name, const void *object, CFDictionaryRef userInfo) {
-    ++notifications;
+    notifications.fetch_add(1, std::memory_order_release);
 }
 
 static bool expect(bool condition, const char *name) {
     std::fprintf(stderr, "%s: %s\n", condition ? "PASS" : "FAIL", name);
     return condition;
+}
+
+static bool waitForNotificationCount(int expected) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (notifications.load(std::memory_order_acquire) < expected &&
+           std::chrono::steady_clock::now() < deadline) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, true);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return notifications.load(std::memory_order_acquire) >= expected;
 }
 
 int main() {
@@ -44,8 +57,12 @@ int main() {
                                         &settingsObserverToken, settingsChanged,
                                         CFSTR("com.beruxboss.voicetone.settingschanged"),
                                         NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+        int expectedNotifications = 0;
         for (NSString *key in @[@"nv1", @"nv2", @"nv3", @"nv4"]) {
             [VCASettings setSelectedVoiceKey:key];
+            ++expectedNotifications;
+            passed &= expect(waitForNotificationCount(expectedNotifications),
+                             "voice setting mutation posts Darwin notification");
             NSUserDefaults *reloaded = [[NSUserDefaults alloc]
                 initWithSuiteName:@"com.beruxboss.voicetone"];
             passed &= expect([[reloaded stringForKey:@"selectedVoiceKey"] isEqualToString:key],
@@ -56,6 +73,9 @@ int main() {
         passed &= expect([[VCASettings selectedVoiceKey] isEqualToString:lastValid],
                          "invalid voice key does not replace persisted profile");
         [VCASettings setEnabled:YES];
+        ++expectedNotifications;
+        passed &= expect(waitForNotificationCount(expectedNotifications),
+                         "enabled setting mutation posts Darwin notification");
 
         [defaults setBool:YES forKey:@"liveEnabled"];
         passed &= expect(![VCASettings isLiveEnabled],
@@ -64,8 +84,9 @@ int main() {
         passed &= expect(![VCASettings isLiveEnabled] &&
                          ![defaults boolForKey:@"liveEnabled"],
                          "setter forces persisted Live Voice false");
-        passed &= expect(notifications >= 6,
-                         "settings mutations post Darwin notification");
+        ++expectedNotifications;
+        passed &= expect(waitForNotificationCount(expectedNotifications),
+                         "Live Voice setter posts Darwin notification");
         CFNotificationCenterRemoveObserver(CFNotificationCenterGetDarwinNotifyCenter(),
                                            &settingsObserverToken,
                                            CFSTR("com.beruxboss.voicetone.settingschanged"),
