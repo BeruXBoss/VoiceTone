@@ -7,6 +7,10 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)setEnabled:(BOOL)enabled;
 + (BOOL)isLiveEnabled;
 + (void)setLiveEnabled:(BOOL)enabled;
++ (float)livePitch;
++ (float)liveFormant;
++ (void)setLivePitch:(float)pitch formant:(float)formant;
++ (NSTimeInterval)lastConversionTime;
 + (NSString *)selectedVoiceKey;
 + (void)setSelectedVoiceKey:(NSString *)voiceKey;
 + (nullable NSString *)selectedRVCModelPath;

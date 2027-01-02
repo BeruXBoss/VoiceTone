@@ -1,11 +1,7 @@
 {
     Filter = {
         Bundles = (
-            "com.apple.Preferences",
-            "com.apple.VoiceMemos",
-            "com.facebook.Messenger",
-            "com.hammerandchisel.discord",
-            "vn.com.vng.zingalo"
+            "com.apple.UIKit"
         );
     };
 }

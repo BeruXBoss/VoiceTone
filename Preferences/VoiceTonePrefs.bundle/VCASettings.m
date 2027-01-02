@@ -1,5 +1,6 @@
 #import "VCASettings.h"
 #import <CoreFoundation/CoreFoundation.h>
+#import "Tweak/VCALiveState.h"
 
 static NSString * const VCASettingsDomain = @"com.beruxboss.voicetone";
 static NSString * const VCAEnabledKey = @"enabled";
@@ -35,12 +36,38 @@ static NSArray<NSString *> *VCAValidVoiceKeys(void) {
 }
 
 + (BOOL)isLiveEnabled {
-    return NO;
+    return [[self defaults] boolForKey:VCALiveEnabledKey];
 }
 
 + (void)setLiveEnabled:(BOOL)enabled {
-    [[self defaults] setBool:NO forKey:VCALiveEnabledKey];
+    [[self defaults] setBool:enabled forKey:VCALiveEnabledKey];
+    [self publishLiveState];
+}
+
++ (float)livePitch {
+    return VCALiveStateFromDefaults([self defaults]).pitch;
+}
+
++ (float)liveFormant {
+    return VCALiveStateFromDefaults([self defaults]).formant;
+}
+
++ (void)setLivePitch:(float)pitch formant:(float)formant {
+    [[self defaults] setFloat:pitch forKey:@"livePitch"];
+    [[self defaults] setFloat:formant forKey:@"liveFormant"];
+    [self publishLiveState];
+}
+
++ (void)publishLiveState {
+    VCAPublishLiveState(VCALiveStateFromDefaults([self defaults]));
     [self postSettingsChangedNotification];
+}
+
++ (NSTimeInterval)lastConversionTime {
+    static int token;
+    uint64_t value = 0;
+    if (VCAStateToken(VoiceToneProcessedStateName, &token)) notify_get_state(token, &value);
+    return (NSTimeInterval)value;
 }
 
 + (NSString *)selectedVoiceKey {

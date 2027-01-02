@@ -77,16 +77,19 @@ int main() {
         passed &= expect(waitForNotificationCount(expectedNotifications),
                          "enabled setting mutation posts Darwin notification");
 
-        [defaults setBool:YES forKey:@"liveEnabled"];
-        passed &= expect(![VCASettings isLiveEnabled],
-                         "persisted Live Voice true cannot enable runtime setting");
+        passed &= expect(![VCASettings isLiveEnabled], "Live Voice defaults to off");
         [VCASettings setLiveEnabled:YES];
-        passed &= expect(![VCASettings isLiveEnabled] &&
-                         ![defaults boolForKey:@"liveEnabled"],
-                         "setter forces persisted Live Voice false");
         ++expectedNotifications;
+        passed &= expect([VCASettings isLiveEnabled], "Live Voice can be switched on");
         passed &= expect(waitForNotificationCount(expectedNotifications),
                          "Live Voice setter posts Darwin notification");
+        [VCASettings setLivePitch:8.5f formant:1.22f];
+        ++expectedNotifications;
+        passed &= expect(fabsf([VCASettings livePitch] - 8.5f) < 0.001f &&
+                         fabsf([VCASettings liveFormant] - 1.22f) < 0.001f,
+                         "live voice parameters persist");
+        [VCASettings setLiveEnabled:NO];
+        ++expectedNotifications;
         CFNotificationCenterRemoveObserver(CFNotificationCenterGetDarwinNotifyCenter(),
                                            &settingsObserverToken,
                                            CFSTR("com.beruxboss.voicetone.settingschanged"),

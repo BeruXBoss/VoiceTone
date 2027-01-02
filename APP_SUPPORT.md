@@ -1,39 +1,29 @@
 # Application support status
 
-## Verified support
+## Verified on a device
 
-No application microphone conversion has been verified on an iPhone XS or
-another physical device in this repository. Therefore there is no runtime
-support claim.
+None yet. Host tests cover the voice DSP only.
 
-## Implemented integration target
+## Integration
 
-- Apple Voice Memos (`com.apple.VoiceMemos`) is the only application-specific
-  AudioUnitRender integration target in the current source.
+With Live Voice on, the tweak converts microphone audio in Voice Memos and in
+installed apps that declare microphone usage, when they record through:
 
-The implementation hooks only that bundle, captures float PCM from the
-applicable AudioUnit buffer, submits it to a lock-free input ring, consumes
-converted PCM from a lock-free output ring, and passes the original audio
-unchanged when the live pipeline is not Ready or produces no output.
+- RemoteIO / VoiceProcessingIO (`AudioUnitRender`, input bus 1)
+- AudioQueue input
 
-## Unsupported or unverified
+## Not covered
 
-The source does not claim support for:
+- Cellular phone calls and FaceTime: captured outside the app's process
+- Apps where tweak injection is blocked (RootHide blacklist, anti-cheat)
+- Apps that record through other capture paths
 
-- AVAudioEngine-based applications
-- Audio Queue applications
-- calling and voice-chat applications
-- games or game voice chat
-- anti-cheat protected or security-policed audio paths
-- any application not listed as verified above
+## Device checklist
 
-## CI verification status
-
-Linux host tests, Linux DEB extraction/metadata checks, macOS package
-validation, Mach-O architecture checks, and required native symbol checks are
-appropriate CI evidence. They do not establish Settings.app behavior, Live
-Voice conversion, or microphone output on an iPhone.
-
-Live Voice remains disabled by project configuration and by the preferences
-UI. No real-time RVC claim is valid without a compatible model and physical
-device testing.
+| App | Tested | Other side hears converted voice |
+| --- | --- | --- |
+| Voice Memos | | |
+| Zalo call | | |
+| Messenger call | | |
+| Discord voice | | |
+| Each game | | |

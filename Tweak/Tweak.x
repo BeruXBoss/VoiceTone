@@ -51,6 +51,12 @@ static void VoiceTonePreferencesChanged(CFNotificationCenterRef center, void *ob
 
 %ctor {
     @autoreleasepool {
+        // The dylib loads into every UIKit app for Live Voice; TTS stays limited to these.
+        NSArray *ttsApps = @[@"com.apple.Preferences", @"com.apple.VoiceMemos",
+                             @"com.facebook.Messenger", @"com.hammerandchisel.discord",
+                             @"vn.com.vng.zingalo"];
+        if (![ttsApps containsObject:NSBundle.mainBundle.bundleIdentifier ?: @""]) return;
+        %init;
         VoiceToneReloadSettings();
         os_log(OS_LOG_DEFAULT, "[VoiceTone] loaded process=%{public}@", NSProcessInfo.processInfo.processName);
         CFNotificationCenterAddObserver(

@@ -1,316 +1,306 @@
 #import <Foundation/Foundation.h>
 #import <AudioToolbox/AudioToolbox.h>
 #import <AudioUnit/AudioUnit.h>
-#import <AVFoundation/AVFoundation.h>
 #import <os/log.h>
-#import <dlfcn.h>
 #import <substrate.h>
-#import "VoiceTone/Audio/VCAAudioPipeline.h"
-#import "VoiceTone/Audio/VCARingBuffer.h"
-#import "VoiceTone/ModelManager/VCAModelManager.h"
-#import "Tweak/VoiceSettings.h"
-#include "rvcn/rvcn.h"
+#import "Tweak/VCALiveState.h"
+#include "VCAFemaleVoice.hpp"
+#include "VCAPCM.hpp"
 #include <atomic>
-#include <cstdint>
-#include <cstring>
+#include <ctime>
+
+// Converts microphone audio in place, inside the app that records it. Covers
+// RemoteIO / VoiceProcessingIO (AudioUnitRender, bus 1) and AudioQueue input.
+// Audio captured by system daemons (cellular calls, FaceTime) never passes here.
 
 namespace {
-using AudioUnitRenderFn = OSStatus (*)(AudioUnit,
-                                       AudioUnitRenderActionFlags *,
-                                       const AudioTimeStamp *,
-                                       UInt32,
-                                       UInt32,
-                                       AudioBufferList *);
+constexpr int kSlots = 8;
+constexpr size_t kScratch = 1024;
 
-static AudioUnitRenderFn gOriginalAudioUnitRender = nullptr;
-static dispatch_source_t gLogTimer = nil;
-static VCAAudioPipeline *gPipeline = nil;
-static VCARingBuffer *gInputRing = nil;
-static VCARingBuffer *gOutputRing = nil;
-static std::atomic<bool> gLiveEnabled{false};
-static std::atomic<bool> gEngineReady{false};
-static std::atomic<bool> gModelValid{false};
-static NSString *gLoadedModelPath = nil;
-static NSString *gLoadedF0Method = nil;
-static std::atomic<uint64_t> gRenderCount{0};
-static std::atomic<uint32_t> gLastFrames{0};
-static std::atomic<uint32_t> gLastBufferCount{0};
-static std::atomic<uint32_t> gLastChannels{0};
-static std::atomic<uint32_t> gLastBytes{0};
-static int gSettingsObserverToken = 0;
+struct Slot {
+    std::atomic<void *> owner{nullptr};
+    VCAPCMFormat format;
+    VCAFemaleVoice voice;
+    float scratch[kScratch];
+};
 
-static void VCAReloadAndApplyLiveSettings(void);
+static Slot *gSlots = nullptr;
+static std::atomic<bool> gEnabled{false};
+static std::atomic<float> gPitch{VoiceToneDefaultLivePitch};
+static std::atomic<float> gFormant{VoiceToneDefaultLiveFormant};
+static std::atomic<uint64_t> gProcessed{0};
+static int gSettingsObserver;
+static dispatch_source_t gStatusTimer;
 
-static void VCAPreferencesChanged(CFNotificationCenterRef,
-                                  void *,
-                                  CFStringRef,
-                                  const void *,
-                                  CFDictionaryRef) {
-    VCAReloadAndApplyLiveSettings();
-}
-
-static void VCASetSharedLiveState(NSString *state) {
-    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:VoiceTonePreferencesDomain];
-    [defaults setObject:state forKey:@"rvcEngineState"];
-}
-
-static void VCAReloadAndApplyLiveSettings(void) {
-    @autoreleasepool {
-        NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:VoiceTonePreferencesDomain];
-        BOOL live = NO;
-        gLiveEnabled.store(live, std::memory_order_release);
-        if (!live) {
-            gEngineReady.store(false, std::memory_order_release);
-            gModelValid.store(false, std::memory_order_release);
-            [gPipeline stop];
-            gLoadedModelPath = nil;
-            gLoadedF0Method = nil;
-            VCASetSharedLiveState(@"Engine Not Initialized");
-            return;
-        }
-
-        NSString *modelPath = [defaults stringForKey:@"rvcSelectedModelPath"];
-        NSError *probeError = nil;
-        VCAModelMetadata *metadata =
-            [[VCAModelManager sharedManager] probeModelAtPath:modelPath error:&probeError];
-        if (!metadata) {
-            gModelValid.store(false, std::memory_order_release);
-            gEngineReady.store(false, std::memory_order_release);
-            [gPipeline stop];
-            VCASetSharedLiveState(probeError ? @"Model Invalid" : @"Model Missing");
-            return;
-        }
-
-        NSError *dependencyError = nil;
-        NSString *hubertPath =
-            [[VCAModelManager sharedManager] findHubertForModelAtPath:modelPath
-                                                                error:&dependencyError];
-        if (!hubertPath) {
-            gModelValid.store(false, std::memory_order_release);
-            gEngineReady.store(false, std::memory_order_release);
-            [gPipeline stop];
-            VCASetSharedLiveState(@"Model Invalid");
-            return;
-        }
-        NSString *rmvpePath =
-            [[VCAModelManager sharedManager] findF0DependencyForModelAtPath:modelPath
-                                                                      error:&dependencyError];
-        rvcn_model_info probe;
-        memset(&probe, 0, sizeof probe);
-        if (rvcn_probe_model(modelPath.fileSystemRepresentation, &probe) == RVCN_OK &&
-            probe.has_f0 && rmvpePath.length == 0) {
-            gModelValid.store(false, std::memory_order_release);
-            gEngineReady.store(false, std::memory_order_release);
-            [gPipeline stop];
-            VCASetSharedLiveState(@"Model Invalid");
-            return;
-        }
-
-        gModelValid.store(true, std::memory_order_release);
-        NSString *f0Method = [defaults stringForKey:@"rvcF0Method"];
-        if (f0Method.length == 0) f0Method = @"rolling";
-        float pitch = [defaults floatForKey:@"rvcPitch"];
-        float indexRate = [defaults floatForKey:@"rvcIndexRate"];
-        float protect = [defaults objectForKey:@"rvcProtect"]
-            ? [defaults floatForKey:@"rvcProtect"] : 0.5f;
-
-        if (gPipeline.state == VCAAudioPipelineStateReady ||
-            gPipeline.state == VCAAudioPipelineStateActive) {
-            if ([gLoadedModelPath isEqualToString:modelPath] &&
-                [gLoadedF0Method isEqualToString:f0Method]) {
-                [gPipeline setPitch:pitch error:nil];
-                [gPipeline setIndexRate:indexRate protect:protect error:nil];
-                gEngineReady.store(true, std::memory_order_release);
-                VCASetSharedLiveState(@"Ready");
-                return;
-            }
-        }
-
-        NSError *startError = nil;
-        BOOL started = [gPipeline startWithSynthPath:modelPath
-                                           hubertPath:hubertPath
-                                            rmvpePath:rmvpePath
-                                            sampleRate:48000
-                                                 error:&startError];
-        if (!started) {
-            gEngineReady.store(false, std::memory_order_release);
-            VCASetSharedLiveState(@"Processing Error");
-            return;
-        }
-        gEngineReady.store(true, std::memory_order_release);
-        gLoadedModelPath = [modelPath copy];
-        gLoadedF0Method = [f0Method copy];
-        if (pitch != 0.f) [gPipeline setPitch:pitch error:nil];
-        [gPipeline setIndexRate:indexRate protect:protect error:nil];
-        VCASetSharedLiveState(@"Ready");
+static VCAPCMFormat VCAFormatFrom(const AudioStreamBasicDescription &d) {
+    VCAPCMFormat format;
+    if (d.mFormatID != kAudioFormatLinearPCM || (d.mFormatFlags & kAudioFormatFlagIsBigEndian)) {
+        return format;
     }
+    if ((d.mFormatFlags & kAudioFormatFlagIsFloat) && d.mBitsPerChannel == 32) {
+        format.type = VCAPCMFormat::Float32;
+    } else if (d.mBitsPerChannel == 16) {
+        format.type = VCAPCMFormat::Int16;
+    } else if (d.mBitsPerChannel == 32) {
+        format.type = VCAPCMFormat::Fixed32;
+        const int bits = (d.mFormatFlags & kLinearPCMFormatFlagsSampleFractionMask)
+            >> kLinearPCMFormatFlagsSampleFractionShift;
+        if (bits > 0) format.fractionBits = bits;
+    }
+    return format;
 }
 
-static OSStatus VCAAudioUnitRenderHook(AudioUnit unit,
-                                       AudioUnitRenderActionFlags *actionFlags,
-                                       const AudioTimeStamp *timeStamp,
-                                       UInt32 outputBus,
-                                       UInt32 numberFrames,
-                                       AudioBufferList *ioData) {
-    if (!gOriginalAudioUnitRender) return kAudioUnitErr_Uninitialized;
-
-    const OSStatus status = gOriginalAudioUnitRender(unit, actionFlags, timeStamp,
-                                                      outputBus, numberFrames, ioData);
-    if (status != noErr || outputBus != 1 || !ioData) return status;
-
-    const UInt32 bufferCount = ioData->mNumberBuffers;
-    if (bufferCount == 0) return status;
-
-    UInt32 channels = 0;
-    UInt32 totalBytes = 0;
-    for (UInt32 i = 0; i < bufferCount; ++i) {
-        const AudioBuffer &buffer = ioData->mBuffers[i];
-        channels += buffer.mNumberChannels;
-        totalBytes += buffer.mDataByteSize;
+static Slot *VCAFindSlot(void *owner) {
+    for (int i = 0; i < kSlots; ++i) {
+        if (gSlots[i].owner.load(std::memory_order_acquire) == owner) return &gSlots[i];
     }
-    if (totalBytes == 0) return status;
+    return nullptr;
+}
 
-    if (gLiveEnabled.load(std::memory_order_acquire) &&
-        gEngineReady.load(std::memory_order_acquire) &&
-        gModelValid.load(std::memory_order_acquire) &&
-        gInputRing && gOutputRing) {
-        alignas(16) float mono[4096];
-        UInt32 useFrames = numberFrames > 4096 ? 4096 : numberFrames;
-        for (UInt32 i = 0; i < useFrames; ++i) {
+static Slot *VCAClaimSlot(void *owner, VCAPCMFormat format, double sampleRate) {
+    for (int i = 0; i < kSlots; ++i) {
+        void *empty = nullptr;
+        if (!gSlots[i].owner.compare_exchange_strong(empty, owner)) continue;
+        gSlots[i].format = format;
+        gSlots[i].voice.prepare(sampleRate);
+        return &gSlots[i];
+    }
+    return nullptr;
+}
+
+static void VCAReleaseSlot(void *owner) {
+    if (Slot *slot = VCAFindSlot(owner)) slot->owner.store(nullptr, std::memory_order_release);
+}
+
+// Downmixes to mono, converts, and writes the result to every channel.
+static void VCAConvert(Slot &slot, AudioBuffer *buffers, UInt32 bufferCount, size_t frames) {
+    const VCAPCMFormat format = slot.format;
+    if (format.type == VCAPCMFormat::Unsupported) return;
+    for (UInt32 b = 0; b < bufferCount; ++b) {
+        if (!buffers[b].mData || buffers[b].mNumberChannels == 0) return;
+        frames = std::min<size_t>(
+            frames, buffers[b].mDataByteSize / (format.bytes() * buffers[b].mNumberChannels));
+    }
+    slot.voice.set(gPitch.load(std::memory_order_relaxed), gFormant.load(std::memory_order_relaxed));
+
+    for (size_t done = 0; done < frames;) {
+        const size_t count = std::min(frames - done, kScratch);
+        for (size_t i = 0; i < count; ++i) {
             float sum = 0.f;
-            UInt32 channelCount = 0;
+            UInt32 channels = 0;
             for (UInt32 b = 0; b < bufferCount; ++b) {
-                AudioBuffer &buffer = ioData->mBuffers[b];
-                if (buffer.mData && buffer.mDataByteSize >= sizeof(float) * (i + 1)) {
-                    float *samples = static_cast<float *>(buffer.mData);
-                    for (UInt32 c = 0; c < buffer.mNumberChannels; ++c) {
-                        sum += samples[i * buffer.mNumberChannels + c];
-                        ++channelCount;
-                    }
+                const UInt32 n = buffers[b].mNumberChannels;
+                for (UInt32 c = 0; c < n; ++c, ++channels) {
+                    sum += format.load(buffers[b].mData, (done + i) * n + c);
                 }
             }
-            mono[i] = channelCount > 0 ? sum / static_cast<float>(channelCount) : 0.f;
+            slot.scratch[i] = sum / channels;
         }
-        [gInputRing push:mono count:useFrames];
-
-        alignas(16) float converted[4096];
-        memset(converted, 0, sizeof(converted));
-        size_t convertedCount = [gOutputRing pop:converted count:useFrames];
-        if (convertedCount > 0) {
-            for (UInt32 i = 0; i < convertedCount; ++i) {
-                for (UInt32 b = 0; b < bufferCount; ++b) {
-                    AudioBuffer &buffer = ioData->mBuffers[b];
-                    if (!buffer.mData) continue;
-                    float *samples = static_cast<float *>(buffer.mData);
-                    for (UInt32 c = 0; c < buffer.mNumberChannels; ++c) {
-                        size_t index = i * buffer.mNumberChannels + c;
-                        if ((index + 1) * sizeof(float) <= buffer.mDataByteSize) {
-                            samples[index] = converted[i];
-                        }
-                    }
+        slot.voice.process(slot.scratch, count);
+        for (size_t i = 0; i < count; ++i) {
+            for (UInt32 b = 0; b < bufferCount; ++b) {
+                const UInt32 n = buffers[b].mNumberChannels;
+                for (UInt32 c = 0; c < n; ++c) {
+                    format.store(buffers[b].mData, (done + i) * n + c, slot.scratch[i]);
                 }
             }
+        }
+        done += count;
+    }
+    gProcessed.fetch_add(1, std::memory_order_relaxed);
+}
+
+// Runs once per audio unit, on its first input render.
+static Slot *VCASlotForUnit(AudioUnit unit) {
+    if (Slot *slot = VCAFindSlot(unit)) return slot;
+
+    VCAPCMFormat format;
+    AudioStreamBasicDescription stream = {};
+    UInt32 size = sizeof(stream);
+    AudioComponentDescription component = {};
+    if (AudioComponentGetDescription(AudioComponentInstanceGetComponent(unit), &component) == noErr &&
+        component.componentType == kAudioUnitType_Output &&
+        (component.componentSubType == kAudioUnitSubType_RemoteIO ||
+         component.componentSubType == kAudioUnitSubType_VoiceProcessingIO) &&
+        AudioUnitGetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 1,
+                             &stream, &size) == noErr) {
+        format = VCAFormatFrom(stream);
+    }
+    // Units we cannot convert keep an Unsupported slot so they are not queried again.
+    return VCAClaimSlot(unit, format, stream.mSampleRate > 0 ? stream.mSampleRate : 48000);
+}
+
+static OSStatus (*origRender)(AudioUnit, AudioUnitRenderActionFlags *, const AudioTimeStamp *,
+                              UInt32, UInt32, AudioBufferList *);
+static OSStatus hookRender(AudioUnit unit, AudioUnitRenderActionFlags *flags,
+                           const AudioTimeStamp *time, UInt32 bus, UInt32 frames,
+                           AudioBufferList *data) {
+    const OSStatus status = origRender(unit, flags, time, bus, frames, data);
+    if (status == noErr && bus == 1 && data && data->mNumberBuffers > 0 &&
+        gEnabled.load(std::memory_order_acquire)) {
+        if (Slot *slot = VCASlotForUnit(unit)) {
+            VCAConvert(*slot, data->mBuffers, data->mNumberBuffers, frames);
         }
     }
-
-    gLastFrames.store(numberFrames, std::memory_order_relaxed);
-    gLastBufferCount.store(bufferCount, std::memory_order_relaxed);
-    gLastChannels.store(channels, std::memory_order_relaxed);
-    gLastBytes.store(totalBytes, std::memory_order_relaxed);
-    gRenderCount.fetch_add(1, std::memory_order_relaxed);
-
-    // Keep this callback real-time safe: no logging, allocation, locks, or property queries.
     return status;
 }
 
-static void VCAInstallAudioUnitRenderHook(void) {
-    NSString *bundleID = NSBundle.mainBundle.bundleIdentifier;
-    if (![bundleID isEqualToString:@"com.apple.VoiceMemos"]) {
-        return;
+// A restarted or destroyed unit may come back with another format.
+static OSStatus (*origStart)(AudioUnit);
+static OSStatus hookStart(AudioUnit unit) {
+    VCAReleaseSlot(unit);
+    return origStart(unit);
+}
+
+static OSStatus (*origDispose)(AudioComponentInstance);
+static OSStatus hookDispose(AudioComponentInstance unit) {
+    VCAReleaseSlot(unit);
+    return origDispose(unit);
+}
+
+struct QueueContext {
+    AudioStreamBasicDescription stream;
+    AudioQueueInputCallback callback;
+    void *userData;
+};
+
+static void VCAConvertQueueBuffer(const AudioStreamBasicDescription &stream,
+                                  AudioQueueRef queue, AudioQueueBufferRef buffer) {
+    const VCAPCMFormat format = VCAFormatFrom(stream);
+    if (!gEnabled.load(std::memory_order_acquire) || !buffer || stream.mChannelsPerFrame == 0 ||
+        format.type == VCAPCMFormat::Unsupported ||
+        (stream.mFormatFlags & kAudioFormatFlagIsNonInterleaved)) return;
+    Slot *slot = VCAFindSlot(queue);
+    if (!slot) slot = VCAClaimSlot(queue, format, stream.mSampleRate);
+    if (!slot) return;
+    AudioBuffer audio = {stream.mChannelsPerFrame, buffer->mAudioDataByteSize, buffer->mAudioData};
+    VCAConvert(*slot, &audio, 1,
+               audio.mDataByteSize / (format.bytes() * stream.mChannelsPerFrame));
+}
+
+static void VCAQueueInput(void *userData, AudioQueueRef queue, AudioQueueBufferRef buffer,
+                          const AudioTimeStamp *time, UInt32 packets,
+                          const AudioStreamPacketDescription *descriptions) {
+    QueueContext *context = static_cast<QueueContext *>(userData);
+    VCAConvertQueueBuffer(context->stream, queue, buffer);
+    context->callback(context->userData, queue, buffer, time, packets, descriptions);
+}
+
+static OSStatus (*origNewInput)(const AudioStreamBasicDescription *, AudioQueueInputCallback,
+                                void *, CFRunLoopRef, CFStringRef, UInt32, AudioQueueRef *);
+static OSStatus hookNewInput(const AudioStreamBasicDescription *format,
+                             AudioQueueInputCallback callback, void *userData,
+                             CFRunLoopRef runLoop, CFStringRef mode, UInt32 flags,
+                             AudioQueueRef *queue) {
+    if (!format || !callback) {
+        return origNewInput(format, callback, userData, runLoop, mode, flags, queue);
     }
+    // Deliberately not freed: a callback may still be in flight during disposal.
+    QueueContext *context = new QueueContext{*format, callback, userData};
+    return origNewInput(format, VCAQueueInput, context, runLoop, mode, flags, queue);
+}
 
-    gPipeline = [VCAAudioPipeline sharedPipeline];
-    gInputRing = gPipeline.inputBuffer;
-    gOutputRing = gPipeline.outputBuffer;
-    VCAReloadAndApplyLiveSettings();
-
-    CFNotificationCenterAddObserver(
-        CFNotificationCenterGetDarwinNotifyCenter(),
-        &gSettingsObserverToken,
-        VCAPreferencesChanged,
-        (__bridge CFStringRef)VoiceTonePreferencesChangedNotification,
-        NULL,
-        CFNotificationSuspensionBehaviorDeliverImmediately);
-
-    NSNotificationCenter *notifications = NSNotificationCenter.defaultCenter;
-    [notifications addObserverForName:AVAudioSessionInterruptionNotification
-                               object:nil
-                                queue:nil
-                           usingBlock:^(NSNotification *notification) {
-        NSNumber *type = notification.userInfo[AVAudioSessionInterruptionTypeKey];
-        if (type.unsignedIntegerValue == AVAudioSessionInterruptionTypeEnded) {
-            [gPipeline resetForRouteChange];
-            VCAReloadAndApplyLiveSettings();
-        } else {
-            [gPipeline stop];
-            gEngineReady.store(false, std::memory_order_release);
-            VCASetSharedLiveState(@"Engine Not Initialized");
-        }
-    }];
-    [notifications addObserverForName:AVAudioSessionRouteChangeNotification
-                               object:nil
-                                queue:nil
-                           usingBlock:^(NSNotification *notification) {
-        [gPipeline resetForRouteChange];
-    }];
-
-    void *symbol = dlsym(RTLD_DEFAULT, "AudioUnitRender");
-    if (!symbol) {
-        os_log(OS_LOG_DEFAULT, "[VoiceTone][LiveProbe] AudioUnitRender symbol unavailable in %{public}@",
-               bundleID ?: @"unknown");
-        return;
+static OSStatus (*origNewInputDispatch)(AudioQueueRef *, const AudioStreamBasicDescription *,
+                                        UInt32, dispatch_queue_t, AudioQueueInputCallbackBlock);
+static OSStatus hookNewInputDispatch(AudioQueueRef *queue,
+                                     const AudioStreamBasicDescription *format, UInt32 flags,
+                                     dispatch_queue_t dispatchQueue,
+                                     AudioQueueInputCallbackBlock block) {
+    if (!format || !block) {
+        return origNewInputDispatch(queue, format, flags, dispatchQueue, block);
     }
+    const AudioStreamBasicDescription stream = *format;
+    AudioQueueInputCallbackBlock original = [block copy];
+    return origNewInputDispatch(queue, format, flags, dispatchQueue,
+        ^(AudioQueueRef q, AudioQueueBufferRef buffer, const AudioTimeStamp *time,
+          UInt32 packets, const AudioStreamPacketDescription *descriptions) {
+            VCAConvertQueueBuffer(stream, q, buffer);
+            original(q, buffer, time, packets, descriptions);
+        });
+}
 
-    MSHookFunction(symbol,
-                   reinterpret_cast<void *>(VCAAudioUnitRenderHook),
-                   reinterpret_cast<void **>(&gOriginalAudioUnitRender));
-    if (!gOriginalAudioUnitRender) {
-        os_log(OS_LOG_DEFAULT, "[VoiceTone][LiveProbe] hook install failed");
-        return;
-    }
+static OSStatus (*origQueueDispose)(AudioQueueRef, Boolean);
+static OSStatus hookQueueDispose(AudioQueueRef queue, Boolean immediate) {
+    const OSStatus status = origQueueDispose(queue, immediate);
+    if (immediate) VCAReleaseSlot(queue);
+    return status;
+}
 
-    os_log(OS_LOG_DEFAULT, "[VoiceTone][Live] AudioUnitRender integration installed bundle=%{public}@",
-           bundleID);
+#define VCA_HOOK(symbol, replacement, original) \
+    MSHookFunction(reinterpret_cast<void *>(&symbol), reinterpret_cast<void *>(&replacement), \
+                   reinterpret_cast<void **>(&original))
 
-    gLogTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0,
-                                       dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
-    if (!gLogTimer) return;
+static void VCAInstallHooks(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        gSlots = new Slot[kSlots];
+        VCA_HOOK(AudioUnitRender, hookRender, origRender);
+        VCA_HOOK(AudioOutputUnitStart, hookStart, origStart);
+        VCA_HOOK(AudioComponentInstanceDispose, hookDispose, origDispose);
+        VCA_HOOK(AudioQueueNewInput, hookNewInput, origNewInput);
+        VCA_HOOK(AudioQueueNewInputWithDispatchQueue, hookNewInputDispatch, origNewInputDispatch);
+        VCA_HOOK(AudioQueueDispose, hookQueueDispose, origQueueDispose);
 
-    dispatch_source_set_timer(gLogTimer, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC),
-                              2 * NSEC_PER_SEC, NSEC_PER_SEC / 4);
-    dispatch_source_set_event_handler(gLogTimer, ^{
-        const uint64_t count = gRenderCount.load(std::memory_order_relaxed);
-        if (count == 0) return;
-        if (gLiveEnabled.load(std::memory_order_acquire) &&
-            gEngineReady.load(std::memory_order_acquire) &&
-            gOutputRing.usableCount > 0) {
-            [gPipeline markActive];
-            VCASetSharedLiveState(@"Active");
-        }
-        os_log(OS_LOG_DEFAULT,
-               "[VoiceTone][LiveProbe] input renders=%{public}llu frames=%{public}u buffers=%{public}u channels=%{public}u bytes=%{public}u",
-               static_cast<unsigned long long>(count),
-               gLastFrames.load(std::memory_order_relaxed),
-               gLastBufferCount.load(std::memory_order_relaxed),
-               gLastChannels.load(std::memory_order_relaxed),
-               gLastBytes.load(std::memory_order_relaxed));
+        // Lets the settings screen show that some app's microphone was really converted.
+        static int token;
+        static uint64_t reported;
+        gStatusTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0,
+                                              dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+        dispatch_source_set_timer(gStatusTimer, DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC,
+                                  NSEC_PER_SEC / 2);
+        dispatch_source_set_event_handler(gStatusTimer, ^{
+            const uint64_t processed = gProcessed.load(std::memory_order_relaxed);
+            if (processed == reported) return;
+            reported = processed;
+            if (VCAStateToken(VoiceToneProcessedStateName, &token)) {
+                notify_set_state(token, static_cast<uint64_t>(time(nullptr)));
+            }
+        });
+        dispatch_resume(gStatusTimer);
+        os_log(OS_LOG_DEFAULT, "[VoiceTone][Live] microphone hooks installed in %{public}@",
+               NSBundle.mainBundle.bundleIdentifier);
     });
-    dispatch_resume(gLogTimer);
+}
+
+// Hooks are installed only once Live Voice has been switched on.
+static void VCAApplyLiveState(void) {
+    const VCALiveState state = VCAReadLiveState();
+    gPitch.store(state.pitch, std::memory_order_relaxed);
+    gFormant.store(state.formant, std::memory_order_relaxed);
+    if (state.enabled) VCAInstallHooks();
+    gEnabled.store(state.enabled, std::memory_order_release);
+}
+
+static void VCALiveSettingsChanged(CFNotificationCenterRef, void *, CFStringRef,
+                                   const void *, CFDictionaryRef) {
+    VCAApplyLiveState();
 }
 } // namespace
 
 %ctor {
     @autoreleasepool {
-        VCAInstallAudioUnitRenderHook();
+        NSBundle *bundle = NSBundle.mainBundle;
+        NSString *identifier = bundle.bundleIdentifier;
+        if ([identifier isEqualToString:@"com.apple.springboard"]) {
+            // Restores the shared state after a reboot and keeps it alive.
+            VCAPublishLiveState(VCALiveStateFromDefaults(
+                [[NSUserDefaults alloc] initWithSuiteName:VoiceTonePreferencesDomain]));
+            static int processedToken;
+            VCAStateToken(VoiceToneProcessedStateName, &processedToken);
+            return;
+        }
+        const BOOL installedApp =
+            [bundle.bundlePath rangeOfString:@"/containers/Bundle/Application/"
+                                     options:NSCaseInsensitiveSearch].location != NSNotFound;
+        const BOOL usesMicrophone =
+            [bundle objectForInfoDictionaryKey:@"NSMicrophoneUsageDescription"] != nil;
+        if (![identifier isEqualToString:@"com.apple.VoiceMemos"] &&
+            !(installedApp && usesMicrophone)) return;
+
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(), &gSettingsObserver,
+            VCALiveSettingsChanged, (__bridge CFStringRef)VoiceTonePreferencesChangedNotification,
+            NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+        VCAApplyLiveState();
     }
 }

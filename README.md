@@ -8,10 +8,11 @@ native test harness, model scanning/probing, streaming model loading, a
 preallocated lock-free audio ring, a dedicated RVC worker, and a Voice Memos
 AudioUnit integration target.
 
-The Live Voice implementation is not runtime-ready until a compatible RVC
-model, HuBERT dependency, and where required an RMVPE/AstraF0 dependency are
-provided on-device. No model is bundled. Physical iPhone XS measurement and
-conversion verification are still required.
+Live Voice converts the microphone to a female voice with a model-free DSP
+(pitch and formant shift, about 45 ms delay) inside apps that record through
+AudioUnit or AudioQueue. It is not an AI voice clone. The RVC engine remains in
+the tree but is not used for the microphone. Nothing has been verified on a
+physical device yet; see `APP_SUPPORT.md`.
 
 Source licensing and application support boundaries are documented in:
 
@@ -33,8 +34,7 @@ The final package is:
   https://github.com/BeruXBoss/VoiceTone/releases/tag/v1.0.0
 
 The workflow reports native symbols in both arm64 and arm64e slices and
-preserves the existing TTS voices `nv1`, `nv2`, `nv3`, and `nv4`. Live Voice
-remains disabled in the preferences UI. Physical iPhone acceptance,
+preserves the existing TTS voices `nv1`, `nv2`, `nv3`, and `nv4`. Physical iPhone acceptance,
 microphone conversion, model inference, and Voice Memos runtime behavior are
 not claimed until tested on device.
 

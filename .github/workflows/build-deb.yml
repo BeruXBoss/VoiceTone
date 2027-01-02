@@ -71,11 +71,6 @@ jobs:
           grep -Fq '@"nv3": @{@"name": @"Trong trẻo", @"pitch": @1.30, @"rate": @0.50}' Tweak/VoiceSettings.h
           grep -Fq '@"nv4": @{@"name": @"Dịu dàng", @"pitch": @1.05, @"rate": @0.425}' Tweak/VoiceSettings.h
           grep -Fq '#define VoiceToneDefaultVoiceKey @"nv4"' Tweak/VoiceSettings.h
-          grep -Fq '+ (BOOL)isLiveEnabled {' Preferences/VoiceTonePrefs.bundle/VCASettings.m
-          awk '/\+ \(BOOL\)isLiveEnabled \{/{show=1} show{print} /\}/{if(show){exit}}' Preferences/VoiceTonePrefs.bundle/VCASettings.m |
-            grep -Fq 'return NO;'
-          grep -Fq 'self.liveSwitch.enabled = NO;' Preferences/VoiceTonePrefs.bundle/VCAHomeController.m
-          grep -Fq 'BOOL live = NO;' Live/VCAAudioInputAdapter.xm
           grep -Fq 'config.index_path = indexPath.fileSystemRepresentation;' Live/VCARVCAdapter.mm
           grep -Fq "inputs.publish_release" .github/workflows/build-deb.yml
 
@@ -87,7 +82,7 @@ jobs:
           cmake -S Engine/RVCNative -B build/rvcn-host \
             -DCMAKE_BUILD_TYPE=Release
           cmake --build build/rvcn-host --config Release \
-            --target rvcn_api_test voicetone_ring_buffer_test --parallel 2
+            --target rvcn_api_test voicetone_ring_buffer_test voicetone_female_voice_test --parallel 2
           ctest --test-dir build/rvcn-host --output-on-failure
 
   build:
