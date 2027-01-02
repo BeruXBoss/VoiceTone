@@ -19,6 +19,15 @@ static bool writeFile(NSURL *url, const char *contents) {
     return [data writeToURL:url atomically:YES];
 }
 
+static bool scanContainsURL(NSArray<NSString *> *paths, NSURL *expectedURL) {
+    NSString *expectedPath = expectedURL.URLByResolvingSymlinksInPath.path;
+    for (NSString *path in paths) {
+        NSString *resolvedPath = [NSURL fileURLWithPath:path].URLByResolvingSymlinksInPath.path;
+        if ([resolvedPath isEqualToString:expectedPath]) return true;
+    }
+    return false;
+}
+
 static bool verifyDependencyCopyFailure(VCAModelManager *manager,
                                         NSURL *testRoot,
                                         NSURL *models,
@@ -57,7 +66,12 @@ int main() {
         NSURL *models = [VCAPathHelper voiceToneModelsURL];
         NSURL *source = [NSURL fileURLWithPath:[NSString stringWithFormat:@"%s/source", home]
                                    isDirectory:YES];
+        NSURL *nested = [source URLByAppendingPathComponent:@"nested" isDirectory:YES];
         if (![NSFileManager.defaultManager createDirectoryAtURL:source
+                                    withIntermediateDirectories:YES
+                                                     attributes:nil
+                                                          error:&error] ||
+            ![NSFileManager.defaultManager createDirectoryAtURL:nested
                                     withIntermediateDirectories:YES
                                                      attributes:nil
                                                           error:&error]) return 1;
@@ -66,19 +80,31 @@ int main() {
         if (!writeFile(oldModel, "preserve existing model")) return 1;
         NSURL *pth = [source URLByAppendingPathComponent:@"bad-model.pth"];
         NSURL *pt = [source URLByAppendingPathComponent:@"bad-model.pt"];
+        NSURL *uppercasePt = [nested URLByAppendingPathComponent:@"nested-model.PT"];
+        NSURL *invalidExtension = [source URLByAppendingPathComponent:@"not-a-model.bin"];
+        NSURL *unreadableModel = [source URLByAppendingPathComponent:@"unreadable-model.pth"];
         NSURL *hubert = [source URLByAppendingPathComponent:@"contentvec.pt"];
         NSURL *rmvpe = [source URLByAppendingPathComponent:@"rmvpe.pt"];
         if (!writeFile(pth, "invalid checkpoint") || !writeFile(pt, "invalid checkpoint") ||
-            !writeFile(hubert, "dependency fixture") || !writeFile(rmvpe, "dependency fixture")) return 1;
+            !writeFile(uppercasePt, "invalid checkpoint") ||
+            !writeFile(invalidExtension, "not a model") ||
+            !writeFile(unreadableModel, "unreadable model") ||
+            !writeFile(hubert, "dependency fixture") || !writeFile(rmvpe, "dependency fixture") ||
+            chmod(unreadableModel.path.fileSystemRepresentation, 0000) != 0) return 1;
 
         VCAModelManager *manager = VCAModelManager.sharedManager;
         NSArray<NSString *> *scanned = [manager scanModelsInDirectory:source];
-        bool sawPth = NO, sawPt = NO;
-        for (NSString *path in scanned) {
-            sawPth |= [path.lastPathComponent isEqualToString:pth.lastPathComponent];
-            sawPt |= [path.lastPathComponent isEqualToString:pt.lastPathComponent];
-        }
-        bool passed = expect(sawPth && sawPt, "scan recognizes both .pth and .pt");
+        chmod(unreadableModel.path.fileSystemRepresentation, 0600);
+        bool passed = expect(scanContainsURL(scanned, pth), "scan recognizes .pth models");
+        passed &= expect(scanContainsURL(scanned, pt), "scan recognizes .pt models");
+        passed &= expect(scanContainsURL(scanned, uppercasePt),
+                         "scan recognizes uppercase extensions in nested directories");
+        passed &= expect(!scanContainsURL(scanned, invalidExtension),
+                         "scan excludes unsupported file extensions");
+        passed &= expect(!scanContainsURL(scanned, unreadableModel),
+                         "scan excludes unreadable model candidates");
+        passed &= expect(!scanContainsURL(scanned, hubert) && !scanContainsURL(scanned, rmvpe),
+                         "scan excludes known HuBERT and RMVPE dependencies");
 
         error = nil;
         BOOL pthImported = [manager importModelAtURL:pth error:&error];

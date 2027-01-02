@@ -136,9 +136,17 @@
                    }];
     for (NSURL *file in enumerator) {
         NSString *extension = file.pathExtension.lowercaseString;
-        if ([extension isEqualToString:@"pth"] || [extension isEqualToString:@"pt"]) {
-            [paths addObject:file.path];
-        }
+        if (!([extension isEqualToString:@"pth"] || [extension isEqualToString:@"pt"])) continue;
+
+        NSNumber *isRegularFile = nil;
+        if (![file getResourceValue:&isRegularFile forKey:NSURLIsRegularFileKey error:nil] ||
+            !isRegularFile.boolValue || ![manager isReadableFileAtPath:file.path]) continue;
+
+        NSString *name = file.lastPathComponent.lowercaseString;
+        if ([name containsString:@"hubert"] || [name containsString:@"contentvec"] ||
+            [name containsString:@"rmvpe"] || [name containsString:@"astraf0"]) continue;
+
+        [paths addObject:file.path];
     }
     return [paths copy];
 }
