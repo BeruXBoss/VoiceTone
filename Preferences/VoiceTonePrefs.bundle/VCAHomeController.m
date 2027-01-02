@@ -67,14 +67,14 @@
     [super viewWillAppear:animated];
     self.enabledSwitch.on = [VCASettings isEnabled];
     self.enabledStatusLabel.text = self.enabledSwitch.isOn ? @"Đang bật" : @"Đang tắt";
-    self.liveSwitch.on = [VCASettings isLiveEnabled];
+    self.liveSwitch.on = NO;
     NSString *modelPath = [VCASettings selectedRVCModelPath];
     NSError *probeError = nil;
     VCAModelMetadata *metadata = modelPath.length > 0
         ? [[VCAModelManager sharedManager] probeModelAtPath:modelPath error:&probeError]
         : nil;
     BOOL usableModel = metadata != nil;
-    self.liveSwitch.enabled = usableModel;
+    self.liveSwitch.enabled = NO;
     if (!usableModel) {
         self.liveStatusLabel.text = modelPath.length > 0 ? @"Model Invalid" : @"Model Missing";
     } else {

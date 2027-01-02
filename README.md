@@ -18,8 +18,6 @@ Source licensing and application support boundaries are documented in:
 - `THIRD_PARTY_LICENSES.md`
 - `APP_SUPPORT.md`
 
-<!-- Direct-push permission test -->
-
 ## Build and package verification
 
 The repository workflow builds the native engine and VoiceTone package from
@@ -39,3 +37,7 @@ preserves the existing TTS voices `nv1`, `nv2`, `nv3`, and `nv4`. Live Voice
 remains disabled in the preferences UI. Physical iPhone acceptance,
 microphone conversion, model inference, and Voice Memos runtime behavior are
 not claimed until tested on device.
+
+The native library is a static engine implementation; package size alone does
+not prove model inference. No RVC model weights or external embedder/F0
+dependencies are bundled. Users must supply and validate compatible files.

@@ -128,14 +128,23 @@
         return nil;
     }
     NSArray<NSURL *> *urls = [self dependencyURLsForDirectory:modelPath.stringByDeletingLastPathComponent];
-    NSString *rmvpe = nil;
-    NSString *astraf0 = nil;
+    NSMutableArray<NSString *> *rmvpePaths = [NSMutableArray array];
+    NSMutableArray<NSString *> *astraf0Paths = [NSMutableArray array];
     for (NSURL *url in urls ?: @[]) {
         NSString *name = url.lastPathComponent.lowercaseString;
-        if ([name containsString:@"rmvpe"] && !rmvpe) rmvpe = url.path;
-        if ([name containsString:@"astraf0"] && !astraf0) astraf0 = url.path;
+        if ([name containsString:@"rmvpe"]) [rmvpePaths addObject:url.path];
+        if ([name containsString:@"astraf0"]) [astraf0Paths addObject:url.path];
     }
-    NSString *dependency = rmvpe ?: astraf0;
+    if (rmvpePaths.count + astraf0Paths.count > 1) {
+        if (error) {
+            *error = [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
+                                         code:-15
+                                     userInfo:@{NSLocalizedDescriptionKey:
+                                                    @"Multiple RMVPE/AstraF0 dependencies were found; the model is ambiguous."}];
+        }
+        return nil;
+    }
+    NSString *dependency = rmvpePaths.firstObject ?: astraf0Paths.firstObject;
     if (!dependency && error) {
         *error = [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
                                     code:-14
@@ -170,7 +179,8 @@
                        return YES;
                    }];
     for (NSURL *file in enumerator) {
-        if ([file.pathExtension.lowercaseString isEqualToString:@"pth"]) {
+        NSString *extension = file.pathExtension.lowercaseString;
+        if ([extension isEqualToString:@"pth"] || [extension isEqualToString:@"pt"]) {
             [paths addObject:file.path];
         }
     }
@@ -179,10 +189,12 @@
 
 - (BOOL)importModelAtURL:(NSURL *)sourceURL
                     error:(NSError * _Nullable * _Nullable)error {
-    if (!sourceURL || ![sourceURL.pathExtension.lowercaseString isEqualToString:@"pth"]) {
+    NSString *sourceExtension = sourceURL.pathExtension.lowercaseString;
+    if (!sourceURL ||
+        !([sourceExtension isEqualToString:@"pth"] || [sourceExtension isEqualToString:@"pt"])) {
         if (error) *error = [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
                                                 code:-20
-                                            userInfo:@{NSLocalizedDescriptionKey:@"Only RVC .pth model files can be imported."}];
+                                            userInfo:@{NSLocalizedDescriptionKey:@"Only RVC .pth or .pt model files can be imported."}];
         return NO;
     }
 
@@ -329,6 +341,7 @@
         return NO;
     }
 
+    NSMutableArray<NSURL *> *committedDependencies = [NSMutableArray array];
     for (NSURL *temporaryDependency in temporaryDependencies) {
         NSURL *finalDependency =
             [models URLByAppendingPathComponent:temporaryDependency.lastPathComponent];
@@ -338,6 +351,9 @@
                                   toURL:finalDependency
                                   error:&dependencyCopyError]) {
             [fileManager removeItemAtURL:destination error:nil];
+            for (NSURL *committed in committedDependencies) {
+                [fileManager removeItemAtURL:committed error:nil];
+            }
             [fileManager removeItemAtURL:temporaryDirectory error:nil];
             if (scoped) [sourceURL stopAccessingSecurityScopedResource];
             if (error) *error = dependencyCopyError ?: [NSError errorWithDomain:@"com.beruxboss.voicetone.models"
@@ -346,6 +362,7 @@
                                                                                       @"A dependency could not be committed atomically."}];
             return NO;
         }
+        [committedDependencies addObject:finalDependency];
     }
 
     [fileManager removeItemAtURL:temporaryDirectory error:nil];

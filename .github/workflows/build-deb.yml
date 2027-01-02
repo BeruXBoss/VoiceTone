@@ -56,6 +56,15 @@ jobs:
           test -s Engine/RVCNative/CMakeLists.txt
           test -s Engine/RVCNative/tests/rvcn_api_test.c
           test -s Makefile
+          grep -Fq '@"nv1": @{@"name": @"Tự nhiên", @"pitch": @1.10, @"rate": @0.50}' Tweak/VoiceSettings.h
+          grep -Fq '@"nv2": @{@"name": @"Ngọt ngào", @"pitch": @1.20, @"rate": @0.475}' Tweak/VoiceSettings.h
+          grep -Fq '@"nv3": @{@"name": @"Trong trẻo", @"pitch": @1.30, @"rate": @0.50}' Tweak/VoiceSettings.h
+          grep -Fq '@"nv4": @{@"name": @"Dịu dàng", @"pitch": @1.05, @"rate": @0.425}' Tweak/VoiceSettings.h
+          grep -Fq '#define VoiceToneDefaultVoiceKey @"nv4"' Tweak/VoiceSettings.h
+          grep -Fq '+ (BOOL)isLiveEnabled {' Preferences/VoiceTonePrefs.bundle/VCASettings.m
+          awk '/\+ \(BOOL\)isLiveEnabled \{/{show=1} show{print} /\}/{if(show){exit}}' Preferences/VoiceTonePrefs.bundle/VCASettings.m |
+            grep -Fq 'return NO;'
+          grep -Fq 'self.liveSwitch.enabled = NO;' Preferences/VoiceTonePrefs.bundle/VCAHomeController.m
 
       - name: Run RVC Native host tests
         shell: bash

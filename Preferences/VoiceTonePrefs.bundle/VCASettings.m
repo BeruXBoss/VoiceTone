@@ -35,11 +35,11 @@ static NSArray<NSString *> *VCAValidVoiceKeys(void) {
 }
 
 + (BOOL)isLiveEnabled {
-    return [[self defaults] boolForKey:VCALiveEnabledKey];
+    return NO;
 }
 
 + (void)setLiveEnabled:(BOOL)enabled {
-    [[self defaults] setBool:enabled forKey:VCALiveEnabledKey];
+    [[self defaults] setBool:NO forKey:VCALiveEnabledKey];
     [self postSettingsChangedNotification];
 }
 

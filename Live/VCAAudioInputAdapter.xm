@@ -57,7 +57,7 @@ static void VCASetSharedLiveState(NSString *state) {
 static void VCAReloadAndApplyLiveSettings(void) {
     @autoreleasepool {
         NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:VoiceTonePreferencesDomain];
-        BOOL live = [defaults boolForKey:@"liveEnabled"];
+        BOOL live = NO;
         gLiveEnabled.store(live, std::memory_order_release);
         if (!live) {
             gEngineReady.store(false, std::memory_order_release);

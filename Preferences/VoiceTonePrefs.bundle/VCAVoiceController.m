@@ -329,7 +329,7 @@ static NSString * const VCAToneCellID = @"VCAToneCard";
             [VCASettings setRVCEngineState:@"Model Missing"];
         }]];
     }
-    [alert addAction:[UIAlertAction actionWithTitle:@"Nhập file .pth"
+    [alert addAction:[UIAlertAction actionWithTitle:@"Nhập file .pth/.pt"
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction * _Nonnull action) {
         UIDocumentPickerViewController *picker =
@@ -348,8 +348,9 @@ static NSString * const VCAToneCellID = @"VCAToneCard";
 - (void)documentPicker:(UIDocumentPickerViewController *)controller
 didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     NSURL *url = urls.firstObject;
-    if (!url || ![url.pathExtension.lowercaseString isEqualToString:@"pth"]) {
-        [self showRVCImportError:@"Chỉ hỗ trợ file mô hình RVC .pth."];
+    NSString *extension = url.pathExtension.lowercaseString;
+    if (!url || !([extension isEqualToString:@"pth"] || [extension isEqualToString:@"pt"])) {
+        [self showRVCImportError:@"Chỉ hỗ trợ file mô hình RVC .pth hoặc .pt."];
         return;
     }
 
@@ -364,7 +365,7 @@ didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     VCAModelMetadata *metadata =
         [[VCAModelManager sharedManager] probeModelAtPath:destination.path error:&error];
     if (!metadata) {
-        [self showRVCImportError:error.localizedDescription ?: @"Model .pth không được RVC engine hỗ trợ."];
+        [self showRVCImportError:error.localizedDescription ?: @"Model .pth/.pt không được RVC engine hỗ trợ."];
         return;
     }
     [VCASettings setSelectedRVCModelPath:destination.path];
