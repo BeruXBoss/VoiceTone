@@ -61,11 +61,11 @@
 }
 
 - (void)resetCounters {
-    [_ring resetCounters];
+    if (_ring) _ring->resetCounters();
 }
 
 - (void)reset {
-    [_ring reset];
+    if (_ring) _ring->reset();
 }
 
 @end
