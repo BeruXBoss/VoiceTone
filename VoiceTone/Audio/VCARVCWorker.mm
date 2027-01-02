@@ -4,6 +4,7 @@
 #include "rvcn/rvcn.h"
 #include <atomic>
 #include <chrono>
+#include <exception>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -187,7 +188,7 @@
     {
         std::unique_lock<std::mutex> lock(*_mutex);
         const bool signaled = _condition->wait_for(
-            lock, std::chrono::seconds(5), [this]() {
+            lock, std::chrono::seconds(5), [self]() {
                 const VCARVCWorkerState current = self.state;
                 return current == VCARVCWorkerStateReady ||
                        current == VCARVCWorkerStateProcessing ||
