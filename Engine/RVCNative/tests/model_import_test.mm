@@ -126,7 +126,8 @@ int main() {
         remaining = [NSFileManager.defaultManager contentsOfDirectoryAtPath:models.path error:nil];
         passed &= expect(remaining.count == 1 && [remaining containsObject:oldModel.lastPathComponent],
                          "dependency failures preserve old model and remove temporary files");
-        [NSFileManager.defaultManager removeItemAtPath:home error:nil];
+        [NSFileManager.defaultManager removeItemAtPath:[NSString stringWithUTF8String:home]
+                                                  error:nil];
         return passed ? 0 : 1;
     }
 }
