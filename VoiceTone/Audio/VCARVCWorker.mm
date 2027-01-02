@@ -141,6 +141,7 @@
                                             error:&parameterError]) {
                         worker.lastError = parameterError;
                         worker.state = VCARVCWorkerStateError;
+                        worker->_condition->notify_all();
                         break;
                     }
                 }
