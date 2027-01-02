@@ -36,7 +36,7 @@ int main() {
 
         NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:@"com.beruxboss.voicetone"];
         [defaults removePersistentDomainForName:@"com.beruxboss.voicetone"];
-        passed &= expect([VCASettings selectedVoiceKey].isEqualToString:@"nv4",
+        passed &= expect([[VCASettings selectedVoiceKey] isEqualToString:@"nv4"],
                          "missing voice setting defaults to nv4");
 
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
