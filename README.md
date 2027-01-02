@@ -17,3 +17,5 @@ Source licensing and application support boundaries are documented in:
 
 - `THIRD_PARTY_LICENSES.md`
 - `APP_SUPPORT.md`
+
+<!-- Direct-push permission test -->
