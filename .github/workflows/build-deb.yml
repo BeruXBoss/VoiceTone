@@ -115,18 +115,19 @@ jobs:
         run: |
           set -euo pipefail
 
-          cmake -S Engine/RVCNative -B build/rvcn-arm64e \
-            -DCMAKE_SYSTEM_NAME=iOS \
-            -DCMAKE_OSX_SYSROOT=iphoneos \
-            -DCMAKE_OSX_ARCHITECTURES=arm64e \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
-            -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/rvcn-arm64e --config Release --target rvcn --verbose
+          for arch in arm64 arm64e; do
+            cmake -S Engine/RVCNative -B "build/rvcn-$arch" \
+              -DCMAKE_SYSTEM_NAME=iOS \
+              -DCMAKE_OSX_SYSROOT=iphoneos \
+              -DCMAKE_OSX_ARCHITECTURES="$arch" \
+              -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+              -DCMAKE_BUILD_TYPE=Release
+            cmake --build "build/rvcn-$arch" --config Release --target rvcn --verbose
+            test -s "build/rvcn-$arch/lib/librvcn.a"
+          done
 
-          xcrun lipo -thin arm64 Engine/RVCNative/lib/librvcn.a \
-            -output "$RUNNER_TEMP/librvcn-arm64.a"
           xcrun lipo -create \
-            "$RUNNER_TEMP/librvcn-arm64.a" \
+            build/rvcn-arm64/lib/librvcn.a \
             build/rvcn-arm64e/lib/librvcn.a \
             -output "$RUNNER_TEMP/librvcn-universal.a"
           mv "$RUNNER_TEMP/librvcn-universal.a" Engine/RVCNative/lib/librvcn.a
@@ -182,6 +183,25 @@ jobs:
           VERIFY_DIR="$(mktemp -d)"
           # macOS runners have no dpkg-deb; bsdtar reads the ar container.
           tar -xf "$DEB_FILE" -C "$VERIFY_DIR"
+          CONTROL_ARCHIVE="$(find "$VERIFY_DIR" -maxdepth 1 -type f -name 'control.tar.*' -print -quit)"
+          if [[ -z "$CONTROL_ARCHIVE" ]]; then
+            echo "::error::DEB control archive is missing."
+            exit 1
+          fi
+          mkdir -p "$VERIFY_DIR/control"
+          tar -xf "$CONTROL_ARCHIVE" -C "$VERIFY_DIR/control"
+          CONTROL_FILE="$(find "$VERIFY_DIR/control" -type f -name control -print -quit)"
+          if [[ -z "$CONTROL_FILE" ]] ||
+             ! grep -Fxq 'Package: com.beruxboss.voicetone' "$CONTROL_FILE" ||
+             ! grep -Fxq 'Version: 1.0.0' "$CONTROL_FILE"; then
+            echo "::error::Package ID or version in DEB control metadata is incorrect."
+            exit 1
+          fi
+          if ! grep -Eiq '^Architecture: .*arm64' "$CONTROL_FILE"; then
+            echo "::error::DEB metadata does not declare an arm64 architecture."
+            exit 1
+          fi
+
           tar -xf "$VERIFY_DIR"/data.tar.* -C "$VERIFY_DIR"
           TWEAK_DYLIB="$(find "$VERIFY_DIR" -path '*/VoiceTone.dylib' -print -quit)"
           if [[ -z "$TWEAK_DYLIB" ]]; then
@@ -192,7 +212,11 @@ jobs:
           for arch in arm64 arm64e; do
             xcrun nm -arch "$arch" -gU "$TWEAK_DYLIB" \
               > "$RUNNER_TEMP/voicetone-symbols-$arch.txt"
-            for symbol in rvcn_stream_create rvcn_stream_process rvcn_stream_destroy; do
+            for symbol in \
+              rvcn_stream_config_init \
+              rvcn_stream_create \
+              rvcn_stream_process \
+              rvcn_stream_destroy; do
               if ! grep -Fq "$symbol" "$RUNNER_TEMP/voicetone-symbols-$arch.txt"; then
                 echo "::error::Missing linked RVC symbol $symbol in VoiceTone $arch binary."
                 exit 1
@@ -211,6 +235,7 @@ jobs:
             echo "::error::VoiceTonePrefs.bundle is missing Info.plist."
             exit 1
           fi
+          plutil -lint "$INFO_PLIST"
           PRINCIPAL="$(/usr/libexec/PlistBuddy -c 'Print :NSPrincipalClass' "$INFO_PLIST")"
           if [[ "$PRINCIPAL" != "VCAHomeController" ]]; then
             echo "::error::Unexpected NSPrincipalClass: $PRINCIPAL"
@@ -221,6 +246,7 @@ jobs:
 
           echo "Build successful:"
           ls -lh release/
+          shasum -a 256 release/*.deb
 
           echo "DEB_FILE=$DEB_FILE" >> "$GITHUB_ENV"
 
@@ -259,11 +285,21 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --clobber
 
+          DEB_NAME="$(basename "$DEB_FILE")"
+          ASSET_COUNT="$(gh release view "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --json assets \
+            --jq "[.assets[] | select(.name == \"$DEB_NAME\")] | length")"
+          if [[ "$ASSET_COUNT" != "1" ]]; then
+            echo "::error::Expected exactly one uploaded asset named $DEB_NAME."
+            exit 1
+          fi
+
           echo "Release assets:"
           gh release view "$RELEASE_TAG" \
             --repo "$GITHUB_REPOSITORY" \
             --json assets \
-            --jq '.assets[].name'
+            --jq '.assets[] | [.name, .size, .digest, .url] | @tsv'
 
       - name: Build summary
         if: always()
@@ -275,6 +311,13 @@ jobs:
             echo "- Commit: $GITHUB_SHA"
             echo "- Event: $GITHUB_EVENT_NAME"
             echo "- Release: $RELEASE_TAG"
+            if [[ -n "${DEB_FILE:-}" ]] && [[ -f "release/$(basename "$DEB_FILE")" ]]; then
+              DEB_NAME="$(basename "$DEB_FILE")"
+              echo "- DEB: $DEB_NAME"
+              echo "- Size: $(stat -f%z "release/$DEB_NAME") bytes"
+              echo "- SHA256: $(shasum -a 256 "release/$DEB_NAME" | awk '{print $1}')"
+              echo "- Release URL: https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/$DEB_NAME"
+            fi
             echo ""
             echo "Check the job steps above for build and upload status."
           } >> "$GITHUB_STEP_SUMMARY"
