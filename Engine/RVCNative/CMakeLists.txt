@@ -60,7 +60,7 @@ if(RVCN_BUILD_TESTS AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
     add_test(NAME voicetone_worker_lifecycle_test COMMAND voicetone_worker_lifecycle_test)
 
     add_executable(voicetone_model_dependency_selection_test
-      tests/model_dependency_selection_test.m
+      tests/model_dependency_selection_test.mm
     )
     target_include_directories(voicetone_model_dependency_selection_test PRIVATE "${VOICETONE_ROOT}")
     target_compile_options(voicetone_model_dependency_selection_test PRIVATE -fobjc-arc)

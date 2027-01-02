@@ -62,7 +62,7 @@ jobs:
           test -s Engine/RVCNative/tests/rvcn_api_test.c
           test -s Engine/RVCNative/tests/ring_buffer_test.cpp
           test -s Engine/RVCNative/tests/model_import_test.mm
-          test -s Engine/RVCNative/tests/model_dependency_selection_test.m
+          test -s Engine/RVCNative/tests/model_dependency_selection_test.mm
           test -s Engine/RVCNative/tests/worker_lifecycle_test.mm
           test -s Engine/RVCNative/tests/settings_regression_test.mm
           test -s Makefile
