@@ -616,21 +616,15 @@ jobs:
           retention-days: 30
 
   final-release:
-    name: Final artifact gate and Release upload
+    name: Final artifact gate and optional Release upload
     runs-on: ubuntu-24.04
     needs:
       - build
       - linux-deb-validation
       - macos-deb-validation
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_release)
     timeout-minutes: 20
     permissions:
-      contents: write
-
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GITHUB_TOKEN: ${{ github.token }}
-      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+      contents: read
 
     steps:
       - name: Download the exact DEB artifact
@@ -651,13 +645,10 @@ jobs:
           name: macOS-DEB-validation
           path: macos-validation
 
-      - name: Compare cross-platform validation and publish
+      - name: Compare cross-platform validation
         shell: bash
         run: |
           set -euo pipefail
-
-          test "$RELEASE_TAG" != ""
-          [[ "$RELEASE_TAG" == v* ]] || { echo "::error::Invalid release tag: $RELEASE_TAG"; exit 1; }
 
           DEB="$(find final-deb -maxdepth 1 -type f -name '*.deb' -print -quit)"
           test -n "$DEB"
@@ -714,6 +705,96 @@ jobs:
           macOS validation: PASSED
           EOF
 
+          {
+            echo "## VoiceTone Final Artifact Gate"
+            echo ""
+            echo "- Commit: $GITHUB_SHA"
+            echo "- Workflow run: $GITHUB_RUN_ID"
+            echo "- DEB: $DEB_NAME"
+            echo "- Size: $DEB_SIZE bytes"
+            echo "- SHA256: $DEB_SHA"
+            echo "- Linux validation: passed"
+            echo "- macOS validation: passed"
+            echo "- Release upload: skipped unless explicitly requested"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload cross-platform validation manifest
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: VoiceTone-cross-platform-validation
+          path: |
+            voice-tone-validation-manifest.txt
+            voice-tone-validation-manifest.json
+          if-no-files-found: error
+          retention-days: 30
+
+  publish-release:
+    name: Publish validated assets to GitHub Release
+    runs-on: ubuntu-24.04
+    needs: final-release
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_release)
+    timeout-minutes: 20
+    permissions:
+      contents: write
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+
+    steps:
+      - name: Download the validated DEB and reports
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: VoiceTone-DEB
+          path: final-deb
+
+      - name: Download Linux validation
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Linux-DEB-validation
+          path: linux-validation
+
+      - name: Download macOS validation
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: macOS-DEB-validation
+          path: macos-validation
+
+      - name: Download cross-platform manifest
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: VoiceTone-cross-platform-validation
+          path: cross-platform-validation
+
+      - name: Upload validated assets and verify Release
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          [[ "$RELEASE_TAG" == v* ]] || { echo "::error::Invalid release tag: $RELEASE_TAG"; exit 1; }
+          DEB="$(find final-deb -maxdepth 1 -type f -name '*.deb' -print -quit)"
+          test -n "$DEB"
+          DEB_NAME="$(basename "$DEB")"
+          DEB_SIZE="$(stat -c '%s' "$DEB")"
+          DEB_SHA="$(sha256sum "$DEB" | awk '{print $1}')"
+
+          python3 - "$DEB_NAME" "$DEB_SIZE" "$DEB_SHA" \
+            cross-platform-validation/voice-tone-validation-manifest.json \
+            "$GITHUB_SHA" "$GITHUB_RUN_ID" <<'PY'
+          import json, sys
+          name, size, sha, manifest_path, commit, run_id = sys.argv[1:]
+          with open(manifest_path, encoding="utf-8") as f:
+              manifest = json.load(f)
+          assert manifest["package_name"] == name, manifest
+          assert manifest["raw_deb_size"] == int(size), manifest
+          assert manifest["raw_deb_sha256"] == sha, manifest
+          assert manifest["commit"] == commit, manifest
+          assert manifest["workflow_run_id"] == int(run_id), manifest
+          assert manifest["linux_validation"] == "passed", manifest
+          assert manifest["macos_validation"] == "passed", manifest
+          PY
+
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY"
           gh release upload "$RELEASE_TAG" \
             "$DEB" \
@@ -721,8 +802,8 @@ jobs:
             linux-validation/linux-deb-validation.json \
             macos-validation/macos-deb-validation.txt \
             macos-validation/macos-deb-validation.json \
-            voice-tone-validation-manifest.txt \
-            voice-tone-validation-manifest.json \
+            cross-platform-validation/voice-tone-validation-manifest.txt \
+            cross-platform-validation/voice-tone-validation-manifest.json \
             --repo "$GITHUB_REPOSITORY"
 
           ASSET_RECORD="$(gh release view "$RELEASE_TAG" \
@@ -734,14 +815,12 @@ jobs:
           test "$REMOTE_DIGEST" = "sha256:$DEB_SHA"
 
           {
-            echo "## VoiceTone Final Artifact"
+            echo "## VoiceTone Release Assets"
             echo ""
             echo "- Commit: $GITHUB_SHA"
             echo "- Workflow run: $GITHUB_RUN_ID"
             echo "- DEB: $DEB_NAME"
             echo "- Size: $DEB_SIZE bytes"
             echo "- SHA256: $DEB_SHA"
-            echo "- Linux validation: passed"
-            echo "- macOS validation: passed"
             echo "- Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$RELEASE_TAG"
           } >> "$GITHUB_STEP_SUMMARY"
